@@ -5,7 +5,7 @@
    forbidIdx：出現禁止寫法（Thread.sleep）時，視為該項沒做到
    ========================================================= */
 const MOCK = {
-  min: 90, rate: 0.35,
+  min: 90, rate: 0.35, maxLeave: 3,
   parts: { A:'Java 基礎', B:'Commands v3 實作', C:'除錯判讀' },
   items: [
     {no:'A1', ex:'t-var', d:[[3,'變數型別、名稱或數值錯誤'],[3,'未印出，或句子不是用兩個變數組成']]},
@@ -61,6 +61,7 @@ function mkLanding(){
        <li>共三部分：<b>A ${MOCK.parts.A}</b> 5 題、<b>B ${MOCK.parts.B}</b> 5 題、<b>C ${MOCK.parts.C}</b> 2 題，可以自由切換題目、隨時修改。</li>
        <li>倒數 <b>${MOCK.min} 分鐘</b>，時間到自動交卷。中途離開或重新整理網頁，計時仍會繼續。</li>
        <li>考試中不能看提示、答案或檢查結果，也不能切換到網站其他頁面。</li>
+       <li>開始後會進入<b>全螢幕</b>。離開全螢幕、切換分頁或切到其他程式，都算「離開考試畫面」；<b>第 ${MOCK.maxLeave} 次會自動交卷</b>。重新整理網頁也算一次。</li>
        <li>以 <b>100 分</b>為基礎依評分標準逐項扣分，最低 0 分；最後 × ${MOCK.rate} 換算為術科程式分數。</li>
        <li>網站只能檢查程式結構，交卷後的分數是<b>自動初評</b>。實機測試、安全規範等共通扣分，以及 C 部分說明的原因，由檢核人員依題庫〈程式實作〉規範另外評定。</li>
      </ul>
@@ -69,7 +70,7 @@ function mkLanding(){
    </div>
    <div class="card fade" style="margin-top:16px">
      <h2 style="margin:0 0 10px">歷次成績${best!=null?`<span class="muted" style="font-size:14px;font-weight:400">　最佳 ${best} 分</span>`:''}</h2>
-     ${hist.length ? `<table class="tbl mk-tbl"><tr><th>時間</th><th>自動初評</th><th>換算（/35）</th><th>用時</th><th></th></tr>${hist.map((h,i)=>`<tr><td>${mkDate(h.at)}</td><td><b>${h.score}</b> / 100</td><td>${h.conv}</td><td>${mkDur(h.used)}</td><td><button class="btn ghost sm" onclick="go('#exam/r${i}')">看詳細</button></td></tr>`).join('')}</table>` : '<div class="muted">還沒有考過。</div>'}
+     ${hist.length ? `<table class="tbl mk-tbl"><tr><th>時間</th><th>自動初評</th><th>換算（/35）</th><th>用時</th><th>離開</th><th></th></tr>${hist.map((h,i)=>`<tr><td>${mkDate(h.at)}</td><td><b>${h.score}</b> / 100</td><td>${h.conv}</td><td>${mkDur(h.used)}</td><td>${h.leaves||0} 次${h.forced==='leave'?'・自動交卷':''}</td><td><button class="btn ghost sm" onclick="go('#exam/r${i}')">看詳細</button></td></tr>`).join('')}</table>` : '<div class="muted">還沒有考過。</div>'}
    </div>`);
 }
 const mkDate = t => { const d=new Date(t); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
@@ -77,10 +78,10 @@ const mkDur = s => `${Math.floor(s/60)} 分 ${s%60} 秒`;
 
 async function mkStart(){
   if(U.mock) return go('#exam');
-  if(!await ask(`開始 ${MOCK.min} 分鐘的術科考試？\n開始後不能切換到網站其他頁面，時間到會自動交卷。`, {ok:'開始考試'})) return;
+  if(!await ask(`開始 ${MOCK.min} 分鐘的術科考試？\n開始後會進入全螢幕。離開全螢幕、切換分頁或切到其他程式達 ${MOCK.maxLeave} 次會自動交卷。`, {ok:'開始考試'})) return;
   const now = Date.now();
-  U.mock = { start:now, end:now+MOCK.min*60000, code:{}, mc:{}, why:{}, cur:'A1' };
-  persist(); go('#exam');
+  U.mock = { start:now, end:now+MOCK.min*60000, code:{}, mc:{}, why:{}, cur:'A1', leaves:[], away:false };
+  persist(); mkFullscreen(); go('#exam');
 }
 
 /* ---- 作答畫面 ---- */
@@ -123,6 +124,7 @@ function mkRender(no){
     w.addEventListener('input', ()=>{ if(!U.mock) return; U.mock.why[it.no]=w.value; clearTimeout(w._t); w._t=setTimeout(persist,600); });
   }
   clearInterval(MKT); mkClock(); MKT = setInterval(mkClock, 250);
+  mkOverlay();
 }
 function mkMark(it){
   const b = [...document.querySelectorAll('.exlist button')][MOCK.items.indexOf(it)]?.querySelector('.ck'); if(!b) return;
@@ -151,7 +153,7 @@ function mkGrade(m){
   const score = Math.max(0, 100-total);
   return { det, total, score, conv: Math.round(score*MOCK.rate*10)/10 };
 }
-async function mkSubmit(timeUp){
+async function mkSubmit(timeUp, why){
   const m = U.mock; if(!m) return;
   if(!timeUp){
     const left = MOCK.items.length - MOCK.items.filter(mkAnswered).length;
@@ -160,9 +162,11 @@ async function mkSubmit(timeUp){
   }
   clearInterval(MKT); MKT = null;
   const g = mkGrade(m), used = Math.round((Math.min(Date.now(), m.end)-m.start)/1000);
-  U.mockHist = [{ at:Date.now(), used, timeUp, ...g, code:m.code, mc:m.mc, why:m.why }, ...(U.mockHist||[])].slice(0,10);
-  U.mock = null; persist();
-  if(timeUp) toast('⏰ 時間到，已自動交卷');
+  const leaves = (m.leaves||[]).length;
+  U.mockHist = [{ at:Date.now(), used, timeUp, forced:why||null, leaves, ...g, code:m.code, mc:m.mc, why:m.why }, ...(U.mockHist||[])].slice(0,10);
+  U.mock = null; persist(); mkOverlay();
+  if(document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(()=>{});
+  if(why==='leave') toast(`🚫 離開考試畫面 ${leaves} 次，已自動交卷`); else if(timeUp) toast('⏰ 時間到，已自動交卷');
   go('#exam/r0');
 }
 
@@ -180,12 +184,13 @@ function mkResult(i){
     const pk = h.mc[it.no];
     return `<details class="mk-ans"><summary><b>${it.no}</b> ${esc(mkTitle(it))}</summary><div style="margin-top:8px;font-size:14.5px;line-height:1.7">你的選擇：${pk==null?'未作答':`${'ABCD'[pk]}. ${ex.opts[pk]}`}<br>正確答案：${'ABCD'[ex.a]}. ${ex.opts[ex.a]}<br>你寫的原因：${h.why?.[it.no] ? esc(h.why[it.no]) : '<span class="muted">（沒有填）</span>'}</div><div class="tip">${ex.ex}</div></details>`;
   }).join('');
-  setView(header('🎯 術科考試成績單', `${mkDate(h.at)}・用時 ${mkDur(h.used)}${h.timeUp?'（時間到自動交卷）':''}`) + `
+  setView(header('🎯 術科考試成績單', `${mkDate(h.at)}・用時 ${mkDur(h.used)}${h.forced==='leave'?`（離開考試畫面 ${h.leaves} 次，自動交卷）`:h.timeUp?'（時間到自動交卷）':''}`) + `
    <div class="mk-score fade">
      <div class="card"><div class="muted">自動初評</div><div class="big">${h.score}<small> / 100</small></div></div>
      <div class="card"><div class="muted">換算術科程式分數</div><div class="big">${h.conv}<small> / 35</small></div></div>
      <div class="card"><div class="muted">扣分總計</div><div class="big">-${h.total}</div></div>
    </div>
+   <div class="tip" style="${h.leaves?'border-color:rgba(255,107,107,.5);background:rgba(255,107,107,.08)':''}">🖥 離開考試畫面：<b>${h.leaves||0} 次</b>${h.forced==='leave'?'（已達上限，自動交卷）':''}</div>
    <div class="tip">這是網站依程式結構的<b>自動初評</b>。實機測試、安全規範等共通扣分，以及 C 部分說明的原因，由檢核人員依題庫〈程式實作〉規範另外評定。</div>
    <div class="card fade" style="margin-top:16px">
      ${Object.keys(MOCK.parts).map(p=>`<h3 style="margin:6px 0 8px">${p}　${MOCK.parts[p]}<span class="muted" style="font-weight:400;font-size:14px">　扣 ${partLost(p)} 分</span></h3>
@@ -196,10 +201,47 @@ function mkResult(i){
 }
 function mkCopy(i){
   const h = U.mockHist[i]; if(!h) return;
-  const lines = [`FRC8585 程式實作術科（網站自動初評）`, `應檢人員：${U.name}`, `時間：${mkDate(h.at)}　用時：${mkDur(h.used)}`, ''];
+  const lines = [`FRC8585 程式實作術科（網站自動初評）`, `應檢人員：${U.name}`, `時間：${mkDate(h.at)}　用時：${mkDur(h.used)}`, `離開考試畫面：${h.leaves||0} 次${h.forced==='leave'?'（已達上限，自動交卷）':''}`, ''];
   for(const it of MOCK.items){ const d = h.det[it.no]; lines.push(`${it.no} ${mkTitle(it)}：${d.lost?`-${d.lost}（${d.miss.join('；')}）`:'0'}`); }
   lines.push('', `扣分總計：-${h.total}`, `最終成績（100 分制）：${h.score}`, `換算術科程式分數（×${MOCK.rate}）：${h.conv}`, '※ 實機與共通扣分未計入，請檢核人員另外評定');
   const txt = lines.join('\n');
   const fallback = () => { ask('複製下面的文字：\n\n'+txt, {ok:'好'}); };
   if(navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(()=>toast('📋 已複製成績單'), fallback); else fallback();
 }
+
+/* ---- 全螢幕與離開偵測：第 maxLeave 次自動交卷 ---- */
+let MKFS = false;   // 這次是否真的進入過全螢幕
+function mkFullscreen(){
+  const el = document.documentElement;
+  if(!el.requestFullscreen || document.fullscreenElement) return;
+  el.requestFullscreen().then(()=>{ MKFS = true; }, ()=>{});
+}
+function mkLeave(){
+  const m = U && U.mock;
+  if(!m || m.away || Date.now() >= m.end) return;
+  m.leaves = m.leaves || []; m.leaves.push(Date.now()); m.away = true;
+  if(m.leaves.length >= MOCK.maxLeave){ mkSubmit(true, 'leave'); return; }
+  saveDB(); mkOverlay();
+}
+function mkBack(){
+  if(!U || !U.mock) return mkOverlay();
+  U.mock.away = false; persist(); mkOverlay(); mkFullscreen();
+}
+function mkOverlay(){
+  let o = $('mkAway');
+  const m = U && U.mock, show = !!(m && m.away && location.hash.startsWith('#exam'));
+  if(!show){ if(o) o.remove(); return; }
+  if(!o){ o = document.createElement('div'); o.id = 'mkAway'; o.className = 'dlg-wrap mk-away'; document.body.appendChild(o); }
+  const n = (m.leaves||[]).length, left = MOCK.maxLeave - n;
+  o.innerHTML = `<div class="dlg card"><div style="font-size:40px">⚠️</div><h2 style="margin:6px 0">你離開了考試畫面</h2>
+    <div class="dlg-msg">這是第 <b>${n}</b> 次（上限 ${MOCK.maxLeave} 次）。再離開 <b>${left}</b> 次就會自動交卷。\n離開的次數會記在成績單上。計時沒有暫停。</div>
+    <div class="dlg-act"><button class="btn" onclick="mkBack()">回到考試（全螢幕）</button></div></div>`;
+}
+document.addEventListener('fullscreenchange', ()=>{
+  if(document.fullscreenElement) { MKFS = true; return; }
+  if(MKFS){ MKFS = false; mkLeave(); }
+});
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) mkLeave(); });
+window.addEventListener('blur', ()=>{ setTimeout(()=>{ if(!document.hasFocus()) mkLeave(); }, 150); });
+window.addEventListener('pagehide', ()=>mkLeave());
+window.addEventListener('hashchange', mkOverlay);
