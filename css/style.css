@@ -297,3 +297,17 @@ textarea[readonly]{cursor:not-allowed}
 .dlg-msg{white-space:pre-line;line-height:1.7;margin-bottom:14px}
 .dlg-in{width:100%;font-size:16px;padding:10px 12px;margin-bottom:14px;border-radius:10px;border:1px solid var(--line2);background:var(--bg2);color:var(--text)}
 .dlg-act{display:flex;justify-content:flex-end;gap:10px}
+
+/* 術科考試 */
+.mk-rules{margin:0 0 14px;padding-left:20px;line-height:1.85;color:#d3d9e6;font-size:14.5px}
+.mk-parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.mk-parts div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px}
+.opt.pick{border-color:#9b6dff;background:rgba(155,109,255,.14)}
+.opt.pick .k{background:#9b6dff;color:#fff}
+.mk-why{width:100%;min-height:80px;margin-top:8px;background:var(--code);border:1.5px solid var(--line2);border-radius:10px;color:var(--text);padding:10px 12px;font-size:14.5px;resize:vertical}
+.mk-tbl{width:100%;border-collapse:collapse;font-size:14px}
+.mk-lost{color:#ff8585;font-weight:700}.mk-ok{color:#4ade80}
+.mk-score{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.mk-score .big{font-size:34px;font-weight:800;margin-top:4px}.mk-score small{font-size:15px;color:var(--muted);font-weight:500}
+.mk-ans{border-top:1px solid var(--line);padding:10px 0}.mk-ans summary{cursor:pointer}
+@media(max-width:760px){.mk-score{grid-template-columns:1fr}}

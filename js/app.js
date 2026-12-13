@@ -61,7 +61,7 @@ if(!db || !db.users) db = { users:{}, session:null, guest:null };
 function saveDB(){ try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch(e) { toast('⚠️ 無法儲存進度（瀏覽器不允許 localStorage）'); } }
 
 function newProfile(name){
-  return { name, created:Date.now(), xp:0, stars:{}, learned:{}, code:{}, peek:{}, drafts:{}, debug:{}, exam:{},
+  return { name, created:Date.now(), xp:0, stars:{}, learned:{}, code:{}, peek:{}, drafts:{}, debug:{}, exam:{}, mock:null, mockHist:[],
            daily:{ last:null, streak:0, best:0, days:{} }, xpLog:{}, ach:[] };
 }
 function fixProfile(p){ const d=newProfile(p.name); for(const k in d) if(p[k]===undefined) p[k]=d[k]; return p; }
@@ -313,11 +313,12 @@ function route(){
   if(!U) return;
   READER = null; Q = null;
   const [page, a, b] = location.hash.slice(1).split('/');
+  if(U.mock && page!=='exam'){ toast('⏱ 術科考試進行中，交卷後才能離開'); location.hash = '#exam'; return; }
   let active = page || 'home';
   if(page==='lesson' || page==='quiz') active = course(a)?.kind==='elective' ? 'electives' : 'path';
   if(page==='read') active = 'learn';
   document.querySelectorAll('.nav a').forEach(x=>x.classList.toggle('on', x.dataset.r===active));
-  const views = { home:vHome, path:vPath, electives:vElectives, learn:vLearn, practice:vPractice, debug:vDebug, daily:vDaily, rank:vRank, profile:vProfile, lesson:vLesson, read:vLesson, quiz:vQuiz };
+  const views = { home:vHome, path:vPath, electives:vElectives, learn:vLearn, practice:vPractice, debug:vDebug, daily:vDaily, rank:vRank, profile:vProfile, exam:vExam, lesson:vLesson, read:vLesson, quiz:vQuiz };
   (views[page] || vHome)(a, b, page);
 }
 window.addEventListener('hashchange', route);
