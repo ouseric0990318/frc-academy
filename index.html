@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FRC 程式學院｜Java × Commands v3</title>
+<meta name="claude:search" content="FRC 隊員用的互動式 Java 與 WPILib Commands v3 學習網站。可以上課、做測驗、在網頁編輯器寫程式並自動檢查、挑戰找 bug，也有限時計分的術科模擬題、每日挑戰和排行榜。深色介面，左側選單，類似程式練習平台或闖關式課程。">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- 登入畫面 -->
+<div id="auth" class="auth hidden">
+  <div class="auth-hero">
+    <div class="brand" style="padding:0"><div class="logo">FA</div><div><b>FRC 程式學院</b><small>Java × Commands v3</small></div></div>
+    <h1>從第一行 Java<br>到<span>會動的機器人</span></h1>
+    <p>專為 FRC 隊員設計的互動學習平台：先上課、再測驗，親手寫程式、抓 bug，還能和隊友比排行榜。</p>
+    <div class="feat">
+      <div><b>🗺️ 主線課程</b><span class="muted">8 關從 Java 到 v3</span></div>
+      <div><b>🧩 延伸課程</b><span class="muted">Intake、Shooter、自動路徑…</span></div>
+      <div><b>💻 程式實作</b><span class="muted">編輯器即時檢查</span></div>
+      <div><b>🐞 除錯挑戰</b><span class="muted">找出隱藏的 bug</span></div>
+      <div><b>📅 每日挑戰</b><span class="muted">累積連續天數</span></div>
+      <div><b>🏆 排行榜</b><span class="muted">和隊友一較高下</span></div>
+    </div>
+  </div>
+  <div class="auth-box"><div class="auth-card card" id="authCard" style="padding:28px"></div></div>
+</div>
+
+<!-- 主程式 -->
+<div id="app" class="app hidden">
+  <aside class="side">
+    <div class="brand"><div class="logo">FA</div><div><b>FRC 程式學院</b><small>Java × Commands v3</small></div></div>
+    <nav class="nav">
+      <a href="#home" data-r="home"><span class="ic">🏠</span><span class="t">首頁</span></a>
+      <div class="sec">課程</div>
+      <a href="#path" data-r="path"><span class="ic">🗺️</span><span class="t">主線課程</span></a>
+      <a href="#electives" data-r="electives"><span class="ic">🧩</span><span class="t">延伸課程</span><span class="new t">NEW</span></a>
+      <a href="#learn" data-r="learn"><span class="ic">📚</span><span class="t">學習專區</span></a>
+      <div class="sec">練習</div>
+      <a href="#practice" data-r="practice"><span class="ic">💻</span><span class="t">程式實作</span></a>
+      <a href="#debug" data-r="debug"><span class="ic">🐞</span><span class="t">除錯挑戰</span></a>
+      <a href="#daily" data-r="daily"><span class="ic">📅</span><span class="t">每日挑戰</span></a>
+      <div class="sec">社群</div>
+      <a href="#rank" data-r="rank"><span class="ic">🏆</span><span class="t">排行榜</span></a>
+    </nav>
+    <div class="me" id="me" onclick="location.hash='#profile'"></div>
+  </aside>
+  <main class="main"><div id="view"></div></main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/config.js"></script>
+<script src="js/data-core.js"></script>
+<script src="js/data-electives.js"></script>
+<script src="js/data-practice.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
