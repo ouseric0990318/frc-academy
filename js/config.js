@@ -7,4 +7,4 @@ window.BOARD_URL = 'https://script.google.com/macros/s/AKfycbx9ZbfrBVvy3xwP6ikTb
    把 Google Cloud 的「OAuth 用戶端 ID」貼在下面的引號裡（結尾是 .apps.googleusercontent.com）。
    Apps Script 的 Code.gs 裡 CLIENT_ID 也要填同一個。
    留空白的話，網站沿用舊的「帳號名稱＋密碼」登入。 */
-window.GOOGLE_CLIENT_ID = '';
+window.GOOGLE_CLIENT_ID = '1067889843954-i81r8n296phaktb32vvqpqenn0o42jp3.apps.googleusercontent.com';
