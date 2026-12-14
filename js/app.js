@@ -68,6 +68,8 @@ function fixProfile(p){ const d=newProfile(p.name); for(const k in d) if(p[k]===
 
 let U = null;          // 目前使用者
 let isGuest = false;
+const GID = (window.GOOGLE_CLIENT_ID||'').trim();          // 有填就用 Google 登入
+const ukey = u => u.sub ? 'g:'+u.sub : u.name.toLowerCase(); // 帳號在本機資料庫的鍵
 
 /* ---- 密碼雜湊（加鹽 SHA-256；不支援時用備援雜湊） ---- */
 async function hashPw(pw, salt, algo){
@@ -105,7 +107,7 @@ function addXP(n){
   renderChip();
 }
 function persist(){
-  if(isGuest) db.guest = U; else if(U) db.users[U.name.toLowerCase()] = Object.assign(db.users[U.name.toLowerCase()]||{}, U);
+  if(isGuest) db.guest = U; else if(U) db.users[ukey(U)] = Object.assign(db.users[ukey(U)]||{}, U);
   saveDB(); teamSyncSoon();
 }
 
@@ -136,9 +138,9 @@ function teamToken(u){
 }
 async function teamKey(){
   if(isGuest || !U || !crypto.subtle){ TEAM.myKey = null; return; }
-  if(TEAM.keyFor===U.name && TEAM.myKey) return;
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('frc-academy:'+teamToken(U)));
-  TEAM.myKey = [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,10); TEAM.keyFor = U.name;
+  if(TEAM.keyFor===ukey(U) && TEAM.myKey) return;
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('frc-academy:'+(U.sub ? 'g:'+U.sub : teamToken(U))));
+  TEAM.myKey = [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,10); TEAM.keyFor = ukey(U);
 }
 function teamRerender(){ const p = location.hash.slice(1).split('/')[0]; if(U && ['rank','home','profile'].includes(p)) route(); }
 function teamEntry(u){
@@ -152,17 +154,30 @@ function teamSyncSoon(){ clearTimeout(TEAM.t); TEAM.t = setTimeout(teamSync, 300
 async function teamSync(){
   if(TEAM.state!=='on' || isGuest || !U) return;
   await teamKey();
-  const entry = teamEntry(U), sig = JSON.stringify(entry), name = U.name;
+  const entry = teamEntry(U), sig = JSON.stringify(entry), name = ukey(U);
   if(TEAM.last[name]===sig) return;
+  if(U.sub && !U.gToken){ if(!TEAM.writeErr){ TEAM.writeErr = true; teamRerender(); } return; }  // Google 帳號還沒拿到伺服器憑證
   try{
-    const r = await fetch(TEAM.url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({ action:'save', token:teamToken(U), ...entry }) });
-    const j = await r.json(); if(!j.ok) throw new Error(j.error||'save failed');
+    const r = await fetch(TEAM.url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({ action:'save', ...teamAuth(U), ...entry }) });
+    const j = await r.json(); if(!j.ok){ if(j.error==='bad session' && U.sub) U.gToken = null; throw new Error(j.error||'save failed'); }
     TEAM.last[name] = sig; if(TEAM.writeErr){ TEAM.writeErr = false; teamRerender(); }
   }catch(e){ if(!TEAM.writeErr){ TEAM.writeErr = true; teamRerender(); } }
 }
+const teamAuth = u => u.sub ? { sub:u.sub, session:u.gToken } : { token:teamToken(u) };
 function teamDeleteMine(u){
-  if(!TEAM.url || !u.boardToken) return;
-  fetch(TEAM.url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({ action:'delete', token:u.boardToken }) }).catch(()=>{});
+  if(!TEAM.url || (u.sub ? !u.gToken : !u.boardToken)) return;
+  fetch(TEAM.url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({ action:'delete', ...teamAuth(u) }) }).catch(()=>{});
+}
+/* 術科考試成績上傳到試算表「術科成績」工作表（只有 Google 帳號才上傳，才知道是誰考的） */
+function teamExam(h, P){
+  if(!TEAM.url || !U || !U.sub || !U.gToken) return;
+  const det = P.items.map(it=>`${it.no} -${h.det[it.no]?.lost||0}`).join('、');
+  const why = P.items.filter(it=>!it.ex).map(it=>`${it.no}：${(h.why?.[it.no]||'（沒填）').replace(/\s+/g,' ')}`).join('｜');
+  const how = h.forced==='leave' ? `離開 ${h.leaves} 次自動交卷` : h.timeUp ? '時間到' : '自行交卷';
+  fetch(TEAM.url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body:JSON.stringify({ action:'exam', ...teamAuth(U), paper:P.name, score:h.score, conv:h.conv, full:mkFull(P), used:Math.round(h.used/60), leaves:P.lock?h.leaves:'', how, det, why }) })
+    .then(r=>r.json()).then(j=>{ if(!j.ok) throw 0; toast('📤 考試成績已送到隊上的試算表'); })
+    .catch(()=>toast('⚠️ 考試成績沒有送到試算表，請把成績單複製給檢核人員', 4000));
 }
 
 const countStars = (u, kind) => allCourses().filter(c=>c.kind===kind && (u.stars[c.id]||0)>=1).length;
@@ -216,24 +231,26 @@ function showAuth(mode='login'){
   renderAuth();
 }
 function renderAuth(){
-  const users = Object.values(db.users).sort((a,b)=>(b.lastLogin||0)-(a.lastLogin||0)).slice(0,6);
+  if(GID && authMode!=='local') return renderGoogle();
+  const lg = authMode!=='register';
+  const users = Object.values(db.users).filter(u=>!u.sub).sort((a,b)=>(b.lastLogin||0)-(a.lastLogin||0)).slice(0,6);
   $('authCard').innerHTML = `
-    <div class="tabs" style="margin-bottom:22px">
+    ${GID ? `<button type="button" class="linkbtn" style="width:auto;margin:0 0 16px" onclick="showAuth('login')">← 回到 Google 登入</button>` : `<div class="tabs" style="margin-bottom:22px">
       <button class="${authMode==='login'?'on':''}" onclick="showAuth('login')">登入</button>
       <button class="${authMode==='register'?'on':''}" onclick="showAuth('register')">建立帳號</button>
-    </div>
-    <h2>${authMode==='login'?'歡迎回來 👋':'建立你的帳號 🚀'}</h2>
-    <div class="muted" style="font-size:14px">${authMode==='login'?'輸入帳號密碼繼續學習':'自訂帳號名稱與密碼，馬上開始'}${carryGuest?'<br><b style="color:#ffc35c">訪客進度會一起保留到新帳號</b>':''}</div>
-    ${authMode==='login' && users.length ? `<label>快速選擇帳號</label><div class="quick">${users.map(u=>`<button type="button" onclick="pickUser('${esc(u.name)}')">${avatar(u.name)}${esc(u.name)}</button>`).join('')}</div>`:''}
+    </div>`}
+    <h2>${lg?(GID?'舊的本機帳號':'歡迎回來 👋'):'建立你的帳號 🚀'}</h2>
+    <div class="muted" style="font-size:14px">${lg?(GID?'登入後可以到「個人檔案」把進度搬到 Google 帳號':'輸入帳號密碼繼續學習'):'自訂帳號名稱與密碼，馬上開始'}${carryGuest?'<br><b style="color:#ffc35c">訪客進度會一起保留到新帳號</b>':''}</div>
+    ${lg && users.length ? `<label>快速選擇帳號</label><div class="quick">${users.map(u=>`<button type="button" onclick="pickUser('${esc(u.name)}')">${avatar(u.name)}${esc(u.name)}</button>`).join('')}</div>`:''}
     <form onsubmit="event.preventDefault();doAuth()">
       <label>帳號名稱</label>
       <input class="field" id="aName" maxlength="16" autocomplete="username" placeholder="2–16 字，中英文、數字、底線">
       <label>密碼</label>
-      <input class="field" id="aPw" type="password" autocomplete="${authMode==='login'?'current-password':'new-password'}" placeholder="至少 4 個字元">
+      <input class="field" id="aPw" type="password" autocomplete="${lg?'current-password':'new-password'}" placeholder="至少 4 個字元">
       ${authMode==='register'?`<label>再輸入一次密碼</label><input class="field" id="aPw2" type="password" autocomplete="new-password">`:''}
       <label style="display:flex;align-items:center;gap:8px;margin-top:14px;cursor:pointer"><input type="checkbox" id="aRemember" checked> 在這台電腦上記住我</label>
       <div class="auth-err" id="aErr"></div>
-      <button class="btn" style="width:100%;margin-top:6px;padding:12px">${authMode==='login'?'登入':'建立帳號並開始'}</button>
+      <button class="btn" style="width:100%;margin-top:6px;padding:12px">${lg?'登入':'建立帳號並開始'}</button>
     </form>
     <button class="btn ghost" style="width:100%;margin-top:10px" onclick="enterGuest()">以訪客身分試玩（不列入排行榜）</button>
     <div class="auth-note">🔒 帳號與進度只儲存在<b>這台電腦的瀏覽器</b>中，密碼經過加鹽雜湊後才儲存。這是練習用的帳號，請<b>不要</b>使用你在其他網站的真實密碼。</div>`;
@@ -263,6 +280,88 @@ async function doAuth(){
     login(key, $('aRemember').checked);
   }
 }
+
+/* ---- Google 登入（Google Identity Services） ---- */
+function renderGoogle(){
+  const legacy = Object.values(db.users).some(u=>!u.sub);
+  $('authCard').innerHTML = `
+    <h2>歡迎來到 FRC 程式學院 👋</h2>
+    <div class="muted" style="font-size:14px">用你的 Google 帳號登入就能開始，不用另外記密碼。${carryGuest?'<br><b style="color:#ffc35c">訪客進度會一起保留到你的帳號</b>':''}</div>
+    <div id="gBtn" class="gbtn"></div>
+    <div class="auth-err" id="aErr" style="text-align:center"></div>
+    <button class="btn ghost" style="width:100%;margin-top:6px" onclick="enterGuest()">以訪客身分試玩（不列入排行榜）</button>
+    ${legacy?`<button type="button" class="linkbtn" onclick="showAuth('local')">使用舊的本機帳號登入</button>`:''}
+    <div class="auth-note">🔒 網站只會拿到你的 Google 名稱、email 和大頭貼，<b>拿不到你的密碼</b>。排行榜只顯示名稱；考試成績會連同 email 送到隊上的試算表給檢核人員看。學習進度存在這台電腦的瀏覽器裡。<br>共用電腦用完記得到「個人檔案」登出。<a href="privacy.html" target="_blank" style="color:var(--accent);margin-left:6px">隱私權政策</a></div>`;
+  gMount();
+}
+let gReady = null;
+function gLoad(){
+  if(!gReady) gReady = new Promise((res, rej)=>{
+    if(window.google?.accounts?.id) return res();
+    const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+    sc.onload = ()=>res(); sc.onerror = ()=>{ gReady = null; rej(new Error('gsi')); };
+    document.head.appendChild(sc);
+  }).then(()=>google.accounts.id.initialize({ client_id:GID, callback:gCallback, ux_mode:'popup', auto_select:false }));
+  return gReady;
+}
+function gMount(){
+  const el = $('gBtn'); if(!el) return;
+  el.innerHTML = '<span class="muted">正在載入 Google 登入…</span>';
+  gLoad().then(()=>{ const b = $('gBtn'); if(!b) return; b.innerHTML = '';
+      google.accounts.id.renderButton(b, { theme:'filled_blue', size:'large', shape:'pill', text:'signin_with', locale:'zh-TW', width:280 }); },
+    ()=>{ const b = $('gBtn'); if(b) b.innerHTML = '<span style="color:#ff8a8a;font-size:13.5px">載入不了 Google 登入。請確認網路正常、關掉阻擋廣告的外掛，再重新整理。</span>'; });
+}
+function jwtBody(t){
+  const b = t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b), c=>c.charCodeAt(0))));
+}
+function gCallback(resp){
+  let p; try { p = jwtBody(resp.credential); } catch(e) { p = null; }
+  if(!p || !p.sub){ if($('aErr')) $('aErr').textContent = 'Google 登入失敗，請再試一次'; return; }
+  const key = 'g:'+p.sub, isNew = !db.users[key];
+  const name = String(p.name || (p.email||'').split('@')[0] || 'Google 使用者').replace(/[<>&"'\u0000-\u001f]/g,'').trim().slice(0,16) || 'Google 使用者';
+  if(isNew){
+    db.users[key] = (carryGuest && db.guest) ? Object.assign(JSON.parse(JSON.stringify(db.guest)), {created:Date.now()}) : newProfile(name);
+    if(carryGuest) db.guest = null;
+  }
+  carryGuest = false;
+  Object.assign(db.users[key], { name, sub:p.sub, email:p.email||'', pic:p.picture||'' });
+  login(key, true, isNew);
+  gServer(resp.credential);
+  if(isNew && Object.values(db.users).some(u=>!u.sub)) setTimeout(()=>toast('💡 這台電腦有舊的本機帳號，可以到「個人檔案」把進度搬過來', 4500), 2600);
+}
+/* 把 Google 憑證交給 Apps Script 驗證，換回排行榜與考試成績用的伺服器憑證 */
+async function gServer(cred){
+  if(!TEAM.url) return;
+  try{
+    const r = await fetch(TEAM.url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({ action:'glogin', idToken:cred }) });
+    const j = await r.json(); if(!j.ok) throw new Error(j.error||'glogin');
+    const u = db.users['g:'+j.sub]; if(!u) return;
+    u.gToken = j.session; if(U && U.sub===j.sub){ U.gToken = j.session; TEAM.writeErr = false; persist(); } else saveDB();
+  }catch(e){ console.warn('Google 登入沒有通過排行榜伺服器驗證：', e.message); }
+}
+function mergeInto(a, b){   // 把舊本機帳號 b 的進度合併到 a
+  a.xp = (a.xp||0) + (b.xp||0);
+  for(const k in (b.xpLog||{})) a.xpLog[k] = (a.xpLog[k]||0) + b.xpLog[k];
+  for(const k in (b.stars||{})) a.stars[k] = Math.max(a.stars[k]||0, b.stars[k]);
+  ['learned','code','peek','drafts','debug','exam'].forEach(f=>a[f] = Object.assign({}, b[f]||{}, a[f]||{}));
+  const da = a.daily, d2 = b.daily||{};
+  if((d2.last||'') > (da.last||'')){ da.last = d2.last; da.streak = d2.streak||0; } else if(d2.last && d2.last===da.last) da.streak = Math.max(da.streak||0, d2.streak||0);
+  da.best = Math.max(da.best||0, d2.best||0); da.days = Object.assign({}, d2.days||{}, da.days||{});
+  a.ach = [...new Set([...(a.ach||[]), ...(b.ach||[])])];
+  a.mockHist = [...(a.mockHist||[]), ...(b.mockHist||[])].sort((x,y)=>y.at-x.at).slice(0,20);
+  a.created = Math.min(a.created||Date.now(), b.created||Date.now());
+}
+async function importLegacy(){
+  const k = $('impSel').value, o = db.users[k], m = $('impMsg');
+  if(!o || o.sub) return;
+  if(o.algo==='sha256' && !canSha()) return m.textContent = '❌ 這個瀏覽器無法驗證密碼，請改用 Chrome 或 Edge';
+  if(await hashPw($('impPw').value, o.salt, o.algo) !== o.hash) return m.textContent = '❌ 舊帳號的密碼不正確';
+  if(!await ask(`把舊帳號「${o.name}」的進度合併到現在的 Google 帳號嗎？\n合併後舊帳號會刪除，排行榜上的舊名稱也會一起移除。`, {ok:'合併'})) return;
+  mergeInto(U, o); teamDeleteMine(o);
+  delete db.users[k]; if(db.session===k) db.session = null;
+  persist(); checkAch(); vProfile(); toast('✅ 已把舊帳號的進度搬過來');
+}
 function login(key, remember, isNew){
   U = fixProfile(db.users[key]); isGuest = false;
   U.lastLogin = Date.now();
@@ -277,6 +376,7 @@ function enterGuest(){
   enterApp();
 }
 function logout(){
+  if(GID && window.google?.accounts?.id) google.accounts.id.disableAutoSelect();
   db.session = null; saveDB();
   try { sessionStorage.removeItem('frc-academy-session'); } catch(e){}
   U = null; isGuest = false;
@@ -774,7 +874,7 @@ function rankList(kind){
     }
   } else {
     rows = Object.values(db.users).map(u=>{ fixProfile(u); const e = teamEntry(u);
-      return { name:u.name, v: kind==='xp'?e.xp:kind==='week'?e.week:kind==='streak'?effStreak(u):e.courses, lv:e.lv, me: !isGuest && !!U && u.name===U.name };
+      return { name:u.name, v: kind==='xp'?e.xp:kind==='week'?e.week:kind==='streak'?effStreak(u):e.courses, lv:e.lv, me: !isGuest && !!U && ukey(u)===ukey(U) };
     });
   }
   return rows.filter(r=>kind==='xp'||r.v>0).sort((a,b)=>b.v-a.v || a.name.localeCompare(b.name));
@@ -804,7 +904,7 @@ function vProfile(){
   const myRank = isGuest ? '—' : (rankList('xp').findIndex(r=>r.me)+1 || '—');
   setView(header('👤 個人檔案') + `
    <div class="hello fade">${avatar(U.name,'width:76px;height:76px;font-size:30px;')}
-     <div style="flex:1"><h2>${esc(U.name)}${isGuest?'（訪客）':''}</h2><p>Lv ${li.lv}・${titleOf(li.lv)}　｜　${isGuest?'訪客模式':'加入於 '+new Date(U.created).toLocaleDateString('zh-TW')}</p>
+     <div style="flex:1"><h2>${esc(U.name)}${isGuest?'（訪客）':''}</h2><p>Lv ${li.lv}・${titleOf(li.lv)}　｜　${isGuest?'訪客模式':(U.sub?esc(U.email)+'　｜　':'')+'加入於 '+new Date(U.created).toLocaleDateString('zh-TW')}</p>
      <div class="prog" style="max-width:360px;margin-top:10px"><i style="width:${li.cur/li.need*100}%"></i></div><small class="muted">${li.cur} / ${li.need} XP 到下一級</small></div>
      <div style="display:flex;flex-direction:column;gap:8px">${isGuest?`<button class="btn amber" onclick="carryGuest=true;showAuth('register')">建立帳號保留進度</button>`:''}<button class="btn ghost" onclick="logout()">登出</button></div></div>
    <div class="grid g4" style="margin-top:14px">${[['🏅','排名',myRank],['⚡','總 XP',U.xp],['📚','通過課程',`${passed} / ${allCourses().length}`],['🐞','除錯題',`${Object.keys(U.debug).length} / ${DEBUG.length}`]]
@@ -812,9 +912,19 @@ function vProfile(){
    <div class="sec-title">🎖️ 成就（${U.ach.length} / ${ACH.length}）</div>
    <div class="grid g3">${ACH.map(a=>`<div class="ach ${U.ach.includes(a.id)?'':'off'}"><div class="ai">${a.icon}</div><div><b>${a.name}</b><small>${a.desc}</small></div></div>`).join('')}</div>
    ${isGuest?'':`<div class="sec-title">⚙️ 帳號設定</div><div class="grid g2">
-     <div class="card"><b>修改密碼</b><input class="field" id="pOld" type="password" placeholder="目前密碼" style="margin-top:10px"><input class="field" id="pNew" type="password" placeholder="新密碼（至少 4 字元）" style="margin-top:8px">
-       <button class="btn sm" style="margin-top:10px" onclick="changePw()">更新密碼</button><span id="pMsg" class="muted" style="margin-left:10px;font-size:13px"></span></div>
+     ${U.sub ? googleCard() : `<div class="card"><b>修改密碼</b><input class="field" id="pOld" type="password" placeholder="目前密碼" style="margin-top:10px"><input class="field" id="pNew" type="password" placeholder="新密碼（至少 4 字元）" style="margin-top:8px">
+       <button class="btn sm" style="margin-top:10px" onclick="changePw()">更新密碼</button><span id="pMsg" class="muted" style="margin-left:10px;font-size:13px"></span></div>`}
      <div class="card"><b>危險區域</b><p class="muted" style="font-size:13.5px">刪除帳號會永久移除這個帳號的所有進度，也會從排行榜消失，無法復原。</p><button class="btn ghost sm" style="border-color:var(--bad);color:#ff8a8a" onclick="deleteAccount()">刪除帳號</button></div></div>`}`);
+}
+function googleCard(){
+  const legacy = Object.entries(db.users).filter(([,u])=>!u.sub);
+  const sync = !TEAM.url ? '' : U.gToken ? '<span class="mk-ok">✔ 已連上排行榜</span>' : '<span class="mk-lost">尚未通過排行榜驗證，請登出後重新登入一次</span>';
+  return `<div class="card"><b>Google 帳號</b><p class="muted" style="font-size:13.5px;margin:8px 0">以 ${esc(U.email||U.name)} 登入。${sync}</p>
+    ${legacy.length ? `<b style="display:block;margin-top:12px">匯入舊的本機帳號進度</b>
+      <select class="field" id="impSel" style="margin-top:8px">${legacy.map(([k,u])=>`<option value="${esc(k)}">${esc(u.name)}（${u.xp||0} XP）</option>`).join('')}</select>
+      <input class="field" id="impPw" type="password" placeholder="舊帳號的密碼" style="margin-top:8px">
+      <button class="btn sm" style="margin-top:10px" onclick="importLegacy()">合併到 Google 帳號</button><span id="impMsg" class="muted" style="margin-left:10px;font-size:13px"></span>`
+      : '<p class="muted" style="font-size:13px">這台電腦沒有舊的本機帳號需要搬移。</p>'}</div>`;
 }
 async function changePw(){
   const u = db.users[U.name.toLowerCase()], o=$('pOld').value, n=$('pNew').value, m=$('pMsg');
@@ -824,12 +934,19 @@ async function changePw(){
   m.textContent='✅ 密碼已更新'; $('pOld').value=$('pNew').value='';
 }
 async function deleteAccount(){
-  const pw = await ask(`確定要永久刪除帳號「${U.name}」嗎？所有進度都會消失，無法復原。\n\n請輸入密碼確認：`, {ok:'永久刪除', input:'password'});
-  if(pw===null) return;
-  const u = db.users[U.name.toLowerCase()];
-  if(await hashPw(pw,u.salt,u.algo)!==u.hash) return toast('❌ 密碼錯誤，沒有刪除');
+  const k = ukey(U);
+  if(U.sub){
+    const t = await ask(`確定要刪除「${U.name}」在這個網站的進度嗎？所有進度都會消失，也會從排行榜移除，無法復原。（你的 Google 帳號本身不受影響）\n\n請輸入「刪除」確認：`, {ok:'永久刪除', input:'text'});
+    if(t===null) return;
+    if(t.trim()!=='刪除') return toast('沒有輸入「刪除」，已取消');
+  } else {
+    const pw = await ask(`確定要永久刪除帳號「${U.name}」嗎？所有進度都會消失，無法復原。\n\n請輸入密碼確認：`, {ok:'永久刪除', input:'password'});
+    if(pw===null) return;
+    const u = db.users[k];
+    if(await hashPw(pw,u.salt,u.algo)!==u.hash) return toast('❌ 密碼錯誤，沒有刪除');
+  }
   teamDeleteMine(U);
-  delete db.users[U.name.toLowerCase()]; if(db.session===U.name.toLowerCase()) db.session=null; saveDB();
+  delete db.users[k]; if(db.session===k) db.session=null; saveDB();
   U=null; location.hash=''; showAuth('login'); toast('帳號已刪除');
 }
 

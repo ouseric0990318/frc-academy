@@ -314,3 +314,8 @@ textarea[readonly]{cursor:not-allowed}
 .mk-away{z-index:9999;background:rgba(6,9,16,.92)}
 .mk-away .dlg{text-align:center;max-width:440px}
 .mk-away .dlg-act{justify-content:center}
+.mk-papers{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin-bottom:14px}
+/* Google 登入 */
+.gbtn{display:flex;justify-content:center;align-items:center;min-height:48px;margin:24px 0 4px}
+.linkbtn{display:block;width:100%;background:none;border:0;color:var(--dim);text-decoration:underline;font-size:13px;margin-top:14px;cursor:pointer}
+.linkbtn:hover{color:var(--text,#fff)}
