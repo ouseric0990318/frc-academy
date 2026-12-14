@@ -319,3 +319,34 @@ textarea[readonly]{cursor:not-allowed}
 .gbtn{display:flex;justify-content:center;align-items:center;min-height:48px;margin:24px 0 4px}
 .linkbtn{display:block;width:100%;background:none;border:0;color:var(--dim);text-decoration:underline;font-size:13px;margin-top:14px;cursor:pointer}
 .linkbtn:hover{color:var(--text,#fff)}
+
+/* ================= v2：簡約介面 =================
+   拿掉背景光暈、漸層與浮動效果，卡片改成平面，減少裝飾 */
+body::before{display:none}
+.card{background:var(--panel);box-shadow:none}
+.btn{background:var(--accent)}
+.btn:hover:not(:disabled){filter:brightness(1.1);transform:none}
+.btn.amber{background:var(--amber)}
+.btn.good{background:var(--good)}
+.logo{background:var(--accent);box-shadow:none}
+.nav a.on{background:var(--panel2)}
+.xpchip .bar i,.xpchip .lvb{background:var(--accent)}
+.hello{background:var(--panel);border-color:var(--line)}
+.hello h2{font-size:20px}
+.top h1{font-size:24px}
+.fade{animation:none}
+button.me{width:100%;text-align:left;font:inherit;color:inherit}
+button.libitem{width:100%;text-align:left;font:inherit;color:inherit}
+.notice{background:rgba(245,165,36,.08);border:1px solid rgba(245,165,36,.4);border-radius:var(--r);padding:12px 16px;margin-bottom:14px;line-height:1.7}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;margin-top:14px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.stats>div{background:var(--panel);padding:14px 16px}
+.stats b{display:block;font-size:20px}
+.stats small{color:var(--muted);font-size:12.5px}
+@media (max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}}
+.switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+.switch input{width:18px;height:18px;accent-color:var(--good)}
+.adm-form{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px}
+.adm-form label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted);flex:1;min-width:160px}
+.adm-row{margin-bottom:10px;padding:12px 16px}
+.adm-row summary{display:flex;flex-wrap:wrap;gap:12px;align-items:center;cursor:pointer}
+.adm-detail{margin-top:12px;border-top:1px solid var(--line);padding-top:12px;font-size:14px;line-height:1.7}

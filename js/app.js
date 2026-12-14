@@ -36,12 +36,12 @@ let toastTimer;
 function toast(msg, ms=2200){ const t=$('toast'); t.innerHTML=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),ms); }
 
 /* 頁內對話框：取代 confirm / prompt（發布後的頁面不允許瀏覽器內建對話框） */
-function ask(msg, {ok='確定', input=null}={}){
+function ask(msg, {ok='確定', input=null, value=''}={}){
   return new Promise(res=>{
     const w = document.createElement('div'); w.className='dlg-wrap';
     w.innerHTML = `<div class="dlg card" role="dialog" aria-modal="true"><div class="dlg-msg"></div>${input?`<input class="dlg-in" type="${input}">`:''}<div class="dlg-act"><button class="btn ghost" data-v="0">取消</button><button class="btn" data-v="1"></button></div></div>`;
     w.querySelector('.dlg-msg').textContent = msg; w.querySelector('[data-v="1"]').textContent = ok;
-    const inp = w.querySelector('.dlg-in');
+    const inp = w.querySelector('.dlg-in'); if(inp) inp.value = value;
     const done = v => { w.remove(); document.removeEventListener('keydown', key); res(input ? (v ? inp.value : null) : v); };
     const key = e => { if(e.key==='Escape') done(false); if(e.key==='Enter') done(true); };
     w.addEventListener('click', e => { if(e.target===w) done(false); const b=e.target.closest('[data-v]'); if(b) done(b.dataset.v==='1'); });
@@ -61,7 +61,7 @@ if(!db || !db.users) db = { users:{}, session:null, guest:null };
 function saveDB(){ try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch(e) { toast('⚠️ 無法儲存進度（瀏覽器不允許 localStorage）'); } }
 
 function newProfile(name){
-  return { name, created:Date.now(), xp:0, stars:{}, learned:{}, code:{}, peek:{}, drafts:{}, debug:{}, exam:{}, mock:null, mockHist:[],
+  return { name, created:Date.now(), xp:0, stars:{}, learned:{}, code:{}, peek:{}, drafts:{}, debug:{}, exam:{}, mock:null, mockHist:[], awarded:{}, dbgSeen:{}, realName:'',
            daily:{ last:null, streak:0, best:0, days:{} }, xpLog:{}, ach:[] };
 }
 function fixProfile(p){ const d=newProfile(p.name); for(const k in d) if(p[k]===undefined) p[k]=d[k]; return p; }
@@ -106,9 +106,24 @@ function addXP(n){
   checkAch();
   renderChip();
 }
+/* 所有 XP 都從這裡發：id 是活動代號，每個活動只記最高得分，只補差額 */
+function awardXP(id, earned){
+  if(!U || !(earned>0)) return 0;
+  U.awarded = U.awarded || {};
+  const prev = U.awarded[id] || 0, delta = Math.max(0, earned - prev);
+  if(earned > prev) U.awarded[id] = earned;
+  if(delta) addXP(delta); else persist();
+  return delta;
+}
+function updateUI(){   // 狀態改變後重算畫面上所有計數器
+  if(!U) return;
+  const cnt = { debug:Object.keys(U.debug).length, code:Object.keys(U.code).length, xp:U.xp };
+  document.querySelectorAll('[data-cnt]').forEach(el=>{ const v = cnt[el.dataset.cnt]; if(v!=null) el.textContent = v; });
+  if($('xpchip')) renderChip(); else if($('me')) renderMe();
+}
 function persist(){
   if(isGuest) db.guest = U; else if(U) db.users[ukey(U)] = Object.assign(db.users[ukey(U)]||{}, U);
-  saveDB(); teamSyncSoon();
+  saveDB(); teamSyncSoon(); updateUI();
 }
 
 /* ======================== 全隊排行榜（Google 試算表） ========================
@@ -127,7 +142,7 @@ async function teamFetch(){
   try{
     const j = await (await fetch(TEAM.url, { signal:ctrl.signal })).json();
     if(!j || !j.ok || !Array.isArray(j.board)) throw new Error('bad board');
-    TEAM.rows = j.board; TEAM.state = 'on';
+    TEAM.rows = j.board; TEAM.cfg = j.cfg || null; TEAM.state = 'on';
   }catch(e){ if(TEAM.state!=='on') TEAM.state = 'off'; }
   finally{ clearTimeout(tm); }
   await teamKey(); teamRerender(); teamSyncSoon();
@@ -163,6 +178,11 @@ async function teamSync(){
     TEAM.last[name] = sig; if(TEAM.writeErr){ TEAM.writeErr = false; teamRerender(); }
   }catch(e){ if(!TEAM.writeErr){ TEAM.writeErr = true; teamRerender(); } }
 }
+async function teamPost(body){
+  const ctrl = new AbortController(), tm = setTimeout(()=>ctrl.abort(), 20000);
+  try{ const r = await fetch(TEAM.url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body), signal:ctrl.signal }); return await r.json(); }
+  finally{ clearTimeout(tm); }
+}
 const teamAuth = u => u.sub ? { sub:u.sub, session:u.gToken } : { token:teamToken(u) };
 function teamDeleteMine(u){
   if(!TEAM.url || (u.sub ? !u.gToken : !u.boardToken)) return;
@@ -174,8 +194,10 @@ function teamExam(h, P){
   const det = P.items.map(it=>`${it.no} -${h.det[it.no]?.lost||0}`).join('、');
   const why = P.items.filter(it=>!it.ex).map(it=>`${it.no}：${(h.why?.[it.no]||'（沒填）').replace(/\s+/g,' ')}`).join('｜');
   const how = h.forced==='leave' ? `離開 ${h.leaves} 次自動交卷` : h.timeUp ? '時間到' : '自行交卷';
+  const code = P.items.filter(it=>it.ex).map(it=>`// ===== ${it.no} =====\n${h.code?.[it.no] ?? '（未作答）'}`).join('\n\n');
+  const picks = P.items.filter(it=>!it.ex).map(it=>{ const ex = mkEx(it), k = h.mc?.[it.no]; return `${it.no}：${k==null?'未作答':ex.opts[k].replace(/<[^>]+>/g,'')}${k===ex.a?'（對）':'（錯）'}`; }).join('｜');
   fetch(TEAM.url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
-    body:JSON.stringify({ action:'exam', ...teamAuth(U), paper:P.name, score:h.score, conv:h.conv, full:mkFull(P), used:Math.round(h.used/60), leaves:P.lock?h.leaves:'', how, det, why }) })
+    body:JSON.stringify({ action:'exam', ...teamAuth(U), pid:P.id, paper:P.name, realName:h.realName||'', score:h.score, conv:h.conv, full:mkFull(P), used:Math.round(h.used/60), leaves:P.lock?h.leaves:'', how, det, why:[picks, why].filter(Boolean).join('｜'), code }) })
     .then(r=>r.json()).then(j=>{ if(!j.ok) throw 0; toast('📤 考試成績已送到隊上的試算表'); })
     .catch(()=>toast('⚠️ 考試成績沒有送到試算表，請把成績單複製給檢核人員', 4000));
 }
@@ -337,7 +359,8 @@ async function gServer(cred){
     const r = await fetch(TEAM.url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({ action:'glogin', idToken:cred }) });
     const j = await r.json(); if(!j.ok) throw new Error(j.error||'glogin');
     const u = db.users['g:'+j.sub]; if(!u) return;
-    u.gToken = j.session; if(U && U.sub===j.sub){ U.gToken = j.session; TEAM.writeErr = false; persist(); } else saveDB();
+    u.gToken = j.session; u.isAdmin = !!j.isAdmin; u.isOwner = !!j.isOwner;
+    if(U && U.sub===j.sub){ U.gToken = j.session; U.isAdmin = u.isAdmin; U.isOwner = u.isOwner; TEAM.writeErr = false; persist(); renderNav(); } else saveDB();
   }catch(e){ console.warn('Google 登入沒有通過排行榜伺服器驗證：', e.message); }
 }
 function mergeInto(a, b){   // 把舊本機帳號 b 的進度合併到 a
@@ -373,9 +396,12 @@ function login(key, remember, isNew){
 }
 function enterGuest(){
   U = fixProfile(db.guest || newProfile('訪客')); isGuest = true; db.guest = U; saveDB();
+  try { sessionStorage.setItem('frc-academy-session', '__guest__'); } catch(e){}   // 重新整理後仍是訪客
   enterApp();
 }
-function logout(){
+async function logout(){
+  if(U && U.mock) return toast('⏱ 考試進行中不能登出，請先交卷');
+  if(!await ask('確定要登出嗎？', {ok:'登出'})) return;
   if(GID && window.google?.accounts?.id) google.accounts.id.disableAutoSelect();
   db.session = null; saveDB();
   try { sessionStorage.removeItem('frc-academy-session'); } catch(e){}
@@ -385,12 +411,13 @@ function logout(){
 }
 function enterApp(){
   $('auth').classList.add('hidden'); $('app').classList.remove('hidden');
-  renderMe(); renderChip(); checkAch();
+  renderMe(); renderChip(); renderNav(); checkAch();
   if(TEAM.url) teamKey().then(teamRerender, ()=>{});
   if(!location.hash || location.hash==='#') location.hash = '#home'; else route();
 }
 
 /* ======================== 側欄 / 頂部 ======================== */
+function renderNav(){ const a = $('navAdmin'); if(a) a.classList.toggle('hidden', !(U && !isGuest && U.isAdmin)); }
 function renderMe(){
   const li = levelInfo(U.xp);
   $('me').innerHTML = `${avatar(U.name)}<div style="min-width:0"><div class="nm">${esc(U.name)}${isGuest?'（訪客）':''}</div><div class="lv">Lv ${li.lv}・${titleOf(li.lv)}</div></div>`;
@@ -414,11 +441,12 @@ function route(){
   READER = null; Q = null;
   const [page, a, b] = location.hash.slice(1).split('/');
   if(U.mock && page!=='exam'){ toast('⏱ 術科考試進行中，交卷後才能離開'); location.hash = '#exam'; return; }
+  quizKeyFits(page, a);
   let active = page || 'home';
   if(page==='lesson' || page==='quiz') active = course(a)?.kind==='elective' ? 'electives' : 'path';
   if(page==='read') active = 'learn';
   document.querySelectorAll('.nav a').forEach(x=>x.classList.toggle('on', x.dataset.r===active));
-  const views = { home:vHome, path:vPath, electives:vElectives, learn:vLearn, practice:vPractice, debug:vDebug, daily:vDaily, rank:vRank, profile:vProfile, exam:vExam, lesson:vLesson, read:vLesson, quiz:vQuiz };
+  const views = { home:vHome, path:vPath, electives:vElectives, learn:vLearn, practice:vPractice, debug:vDebug, daily:vDaily, rank:vRank, profile:vProfile, exam:vExam, admin:(typeof vAdmin==='function'?vAdmin:vHome), lesson:vLesson, read:vLesson, quiz:vQuiz };
   (views[page] || vHome)(a, b, page);
 }
 window.addEventListener('hashchange', route);
@@ -440,39 +468,31 @@ function vHome(){
   const elDone = countStars(U,'elective');
   const doneDaily = !!U.daily.days[today()];
   const top = rankList('xp').slice(0,5);
-  const recs = ELECTIVES.filter(e=>!(U.stars[e.id]>=1)).slice(0,3);
+  const notice = (TEAM.cfg && TEAM.cfg.notice || '').trim();
   setView(header(`${greet}，${esc(U.name)}`, `Lv ${li.lv}・${titleOf(li.lv)}　距離下一級還差 ${li.need-li.cur} XP`) + `
-  <div class="hello fade"><div class="robo">🤖</div><div style="flex:1">
-    <h2>${n ? `下一步：第 ${n.c.idx+1} 關・${n.c.title}` : '🎓 主線課程全部完成！'}</h2>
+  ${notice?`<div class="notice fade">📢 ${esc(notice).replace(/\n/g,'<br>')}</div>`:''}
+  <div class="hello fade"><div style="flex:1">
+    <div class="muted" style="font-size:13px">主線進度 ${mainDone} / 8</div>
+    <h2>${n ? `下一步：第 ${n.c.idx+1} 關・${n.c.title}` : '主線課程全部完成！'}</h2>
     <p>${n ? n.c.desc : '去延伸課程挑戰 Intake、Shooter、自動路徑，或到程式實作動手寫寫看吧！'}</p>
-    <div class="prog" style="max-width:420px;margin-top:12px"><i style="width:${mainDone/8*100}%"></i></div>
-    <small class="muted">主線進度 ${mainDone} / 8</small></div>
-    ${n ? `<button class="btn amber" onclick="go('#${n.act}/${n.c.id}')">${n.label} →</button>` : `<button class="btn amber" onclick="go('#electives')">前往延伸課程 →</button>`}
+    <div class="prog" style="max-width:420px;margin-top:12px"><i style="width:${mainDone/8*100}%"></i></div></div>
+    ${n ? `<button class="btn" onclick="go('#${n.act}/${n.c.id}')">${n.label} →</button>` : `<button class="btn" onclick="go('#electives')">前往延伸課程 →</button>`}
   </div>
-  <div class="grid g4" style="margin-top:14px">
-    ${[['⚡','XP 總數',U.xp,'linear-gradient(135deg,#6d7cff55,#9b6dff33)'],['🔥','每日連續',effStreak(U)+' 天','#f5a52433'],['📚','課程通過',`${mainDone+elDone} / ${allCourses().length}`,'#2fbf7133'],['💻','程式實作',`${Object.keys(U.code).length} / ${CODE_EX.length}`,'#22c3e633']]
-      .map(([i,l,v,bg])=>`<div class="card stat"><div class="ic" style="background:${bg}">${i}</div><div><b>${v}</b><small>${l}</small></div></div>`).join('')}
+  <div class="stats fade">
+    ${[['XP',`<span data-cnt="xp">${U.xp}</span>`],['每日連續',effStreak(U)+' 天'],['通過課程',`${mainDone+elDone} / ${allCourses().length}`],['程式實作',`<span data-cnt="code">${Object.keys(U.code).length}</span> / ${CODE_EX.length}`],['除錯題',`<span data-cnt="debug">${Object.keys(U.debug).length}</span> / ${DEBUG.length}`]]
+      .map(([l,v])=>`<div><b>${v}</b><small>${l}</small></div>`).join('')}
   </div>
-  <div class="grid g3w" style="margin-top:14px">
+  <div class="grid g2" style="margin-top:14px">
     <div class="card">
-      <div style="display:flex;align-items:center;gap:10px"><b style="font-size:16px;flex:1">📅 每日挑戰</b>${doneDaily?'<span class="tag easy">今日已完成</span>':'<span class="tag medium">尚未挑戰</span>'}</div>
-      <p class="muted" style="margin:8px 0 0;font-size:14px">每天 5 題隨機題目，連續挑戰可累積 🔥 天數。</p>
+      <div style="display:flex;align-items:center;gap:10px"><b style="font-size:16px;flex:1">每日挑戰</b>${doneDaily?'<span class="tag easy">今日已完成</span>':'<span class="tag medium">尚未挑戰</span>'}</div>
       ${calHTML()}
       <button class="btn ${doneDaily?'ghost':''}" style="margin-top:12px;width:100%" onclick="go('#daily')">${doneDaily?'查看今日結果':'開始今日挑戰'}</button>
     </div>
     <div class="card">
-      <b style="font-size:16px">🏆 排行榜 Top 5</b>
-      <div class="mini-rank" style="margin-top:8px">${top.length?top.map((r,i)=>`<div>${['🥇','🥈','🥉','4','5'][i]}${avatar(r.name)}<span style="flex:1">${esc(r.name)}</span><b style="color:var(--amber)">${r.v}</b></div>`).join(''):'<p class="muted">還沒有人上榜</p>'}</div>
+      <b style="font-size:16px">排行榜 Top 5</b>
+      <div class="mini-rank" style="margin-top:8px">${top.length?top.map((r,i)=>`<div><span class="muted" style="width:18px">${i+1}</span>${avatar(r.name)}<span style="flex:1">${esc(r.name)}</span><b style="color:var(--amber)">${r.v}</b></div>`).join(''):'<p class="muted">還沒有人上榜</p>'}</div>
       <button class="btn ghost sm" style="margin-top:8px;width:100%" onclick="go('#rank')">完整排行榜</button>
     </div>
-    <div class="card">
-      <b style="font-size:16px">🧭 推薦延伸課程</b>
-      ${recs.length?recs.map(e=>`<div class="libitem" style="margin-top:8px" onclick="go('#lesson/${e.id}')"><span style="font-size:22px">${e.icon}</span><div style="flex:1"><b style="font-size:14px">${e.title}</b><div class="muted" style="font-size:12px">${e.level}・約 ${e.mins} 分鐘</div></div></div>`).join(''):'<p class="muted">延伸課程都通過了，太強了！</p>'}
-    </div>
-  </div>
-  <div class="grid g2" style="margin-top:14px">
-    <div class="card cont"><div class="big">💻</div><div class="grow"><b>程式實作</b><div class="muted" style="font-size:13.5px">在編輯器裡親手寫程式，自動檢查結構</div></div><button class="btn ghost" onclick="go('#practice')">開始寫</button></div>
-    <div class="card cont"><div class="big">🐞</div><div class="grow"><b>除錯挑戰</b><div class="muted" style="font-size:13.5px">找出程式碼裡的 bug，已解 ${Object.keys(U.debug).length} / ${DEBUG.length}</div></div><button class="btn ghost" onclick="go('#debug')">去抓蟲</button></div>
   </div>`);
 }
 function calHTML(){
@@ -487,7 +507,8 @@ function calHTML(){
 function courseActs(c){
   const open = unlocked(c), learned = !!U.learned[c.id];
   return `<button class="btn ${learned?'ghost':'amber'} sm" ${open?'':'disabled'} onclick="go('#lesson/${c.id}')">📖 ${learned?'複習':'上課'}（${c.lessons.length} 頁）</button>
-    <button class="btn sm ${learned?'':'ghost'}" ${open&&learned?'':'disabled'} title="${learned?'':'先讀完課文才能測驗'}" onclick="go('#quiz/${c.id}')">🎯 測驗</button>`;
+    <button class="btn sm ${learned?'':'ghost'}" ${open&&learned?'':'disabled'} title="${!open?'先通過前一關才能測驗':learned?'':'先讀完課文才能測驗'}" onclick="go('#quiz/${c.id}')">🎯 測驗</button>
+    ${!open?'<span class="muted" style="font-size:12.5px">🔒 先通過前一關才能測驗</span>':''}`;
 }
 function vPath(){
   const sec = (track, label) => `<div class="sec-title">${label}</div><div class="path">` +
@@ -518,13 +539,14 @@ function vElectives(){
 /* ======================== 課文閱讀器 ======================== */
 function vLesson(id, pg, mode){
   const c = course(id); if(!c) return go('#home');
-  if(mode==='lesson' && !unlocked(c)) { toast('🔒 這一關還沒解鎖'); return go('#path'); }
+  if(mode==='lesson' && !unlocked(c)) { toast('🔒 先通過前一關才能上這一課'); return go('#path'); }
   READER = { c, page: Math.min(+pg||0, c.lessons.length-1), seen:new Set(), mode };
   renderReader();
 }
 function renderReader(){
   const {c, page, mode} = READER, p = c.lessons[page], n = c.lessons.length;
   READER.seen.add(page);
+  try{ history.replaceState(null, '', `#${mode==='read'?'read':'lesson'}/${c.id}/${page}`); }catch(e){}
   const last = page === n-1;
   setView(`<div class="reader fade">
     <div class="bar-top"><button class="btn ghost sm" onclick="history.length>1?history.back():go('#home')">← 返回</button>
@@ -547,7 +569,7 @@ function readerJump(k){ READER.page=k; renderReader(); }
 function readerGo(d){
   const {c, page, mode} = READER;
   if(d>0 && page===c.lessons.length-1){
-    if(!U.learned[c.id]){ U.learned[c.id]=true; addXP(20); toast('📖 課程完成！+20 XP'); }
+    if(!U.learned[c.id]){ U.learned[c.id]=true; const g = awardXP('read:'+c.id, 20); persist(); toast(g?'📖 課程完成！+20 XP':'📖 課程完成！'); }
     if(mode==='read'){ setView(header('📚 閱讀完成') + `<div class="card result fade"><div style="font-size:56px">🎓</div><h2>${c.title}</h2><p class="muted">課文已讀完，要不要測驗一下學得如何？</p>
       <div style="display:flex;gap:10px;justify-content:center;margin-top:16px"><button class="btn ghost" onclick="go('#learn')">回學習專區</button>${unlocked(c)?`<button class="btn amber" onclick="go('#quiz/${c.id}')">去測驗 🎯</button>`:''}</div></div>`); READER=null; return; }
     return go('#quiz/'+c.id);
@@ -556,21 +578,54 @@ function readerGo(d){
   renderReader();
 }
 
-/* ======================== 測驗引擎 ======================== */
+/* ======================== 測驗引擎 ========================
+   XP 一律經過 awardXP 記帳：同一題只領一次，答得更好只補差額，重打不會刷分。
+   進行中的測驗存在 sessionStorage：重新整理會接著做，愛心不會補滿。 */
 let combo = 0;
 const TYPE_LABEL = {mc:'選擇題', predict:'預測輸出', fill:'填空題', order:'程式排序'};
+const QUIZ_KEY = 'frc-academy-quiz', QUIZ_N = 5;   // 每次測驗從該關題庫抽 5 題
+function quizSave(){ try{ if(Q && U) sessionStorage.setItem(QUIZ_KEY, JSON.stringify({ key:Q.key, uid:ukey(U), order:Q.order, n:Q.n, correct:Q.correct, wrong:Q.wrongIdx, hearts:Q.hearts, combo, answered:Q.answered })); }catch(e){} }
+function quizLoad(key){ try{ const s = JSON.parse(sessionStorage.getItem(QUIZ_KEY)); return s && s.key===key && U && s.uid===ukey(U) ? s : null; }catch(e){ return null; } }
+function quizClear(){ try{ sessionStorage.removeItem(QUIZ_KEY); }catch(e){} }
+function quizKeyFits(page, a){   // 目前頁面是不是這場測驗
+  let s = null; try{ s = JSON.parse(sessionStorage.getItem(QUIZ_KEY)); }catch(e){}
+  if(!s) return;
+  if(!((page==='quiz' && s.key==='c:'+a) || (page==='daily' && s.key==='d:'+today()+':'+a))) quizClear();
+}
 function vQuiz(id){
   const c = course(id); if(!c) return go('#home');
-  if(!unlocked(c)) { toast('🔒 這一關還沒解鎖'); return go('#path'); }
+  if(!unlocked(c)) { toast('🔒 先通過前一關才能測驗'); return go('#path'); }
   if(!U.learned[c.id]) { toast('📖 先讀完課文再測驗喔'); return go('#lesson/'+id); }
-  startQuiz({ title:`${c.icon} ${c.kind==='main'?`第 ${c.idx+1} 關・`:''}${c.title}`, qs:c.qs, hearts:3, onFinish:q=>finishCourse(c,q) });
+  startQuiz({ key:'c:'+c.id, src:c.qs, pick:QUIZ_N, idPrefix:`q:${c.id}:`, mode:'scored', hearts:3,
+    title:`${c.icon} ${c.kind==='main'?`第 ${c.idx+1} 關・`:''}${c.title}`, onFinish:q=>finishCourse(c,q) });
 }
-function startQuiz(o){ Q = { ...o, qs:shuffle(o.qs), n:0, correct:0, wrong:[], answered:false }; renderQ(); }
+function startQuiz(o){
+  const saved = quizLoad(o.key);
+  combo = 0;
+  if(saved && saved.order.every(i=>i>=0 && i<o.src.length)){
+    Q = { ...o, order:saved.order, n:saved.n, correct:saved.correct, wrongIdx:saved.wrong||[], hearts:saved.hearts, answered:false };
+    combo = saved.combo||0;
+  } else {
+    const order = shuffle(o.src.map((_,i)=>i)).slice(0, o.pick || o.src.length);
+    Q = { ...o, order, n:0, correct:0, wrongIdx:[], answered:false };
+    saved && quizClear();
+  }
+  Q.qs = Q.order.map(i=>o.src[i]); Q.wrong = Q.wrongIdx.map(i=>o.src[i]);
+  if(saved){
+    if(saved.answered){ if(quizEnded()){ quizClear(); return Q.onFinish(Q); } Q.n++; }
+    toast('↩ 接著剛才的測驗繼續');
+  } else if(o.mode==='practice') toast('📝 練習模式，不計 XP');
+  else if(Q.order.every(i=>(U.awarded||{})[o.idPrefix+i])) toast('📝 這幾題都領過 XP 了，這次當作練習');
+  quizSave(); renderQ();
+}
+const quizEnded = () => Q.n===Q.qs.length-1 || (Q.hearts!=null && Q.hearts<=0);
+function quizLeave(){ ask('確定離開？這次測驗的進度不會保存。',{ok:'離開'}).then(ok=>{ if(!ok) return; quizClear(); Q=null; history.length>1 ? history.back() : go('#home'); }); }
 function renderQ(){
-  const q = Q.qs[Q.n]; Q.answered=false;
-  let h = `<div class="reader fade"><div class="bar-top"><button class="btn ghost sm" onclick="ask('確定離開？本次測驗進度不會保存。',{ok:'離開'}).then(ok=>ok&&history.back())">← 離開</button>
+  const q = Q.qs[Q.n]; Q.answered=false; Q.lockUntil = Date.now()+400;   // 剛出題 0.4 秒內不接受點擊，避免雙擊誤答
+  let h = `<div class="reader fade"><div class="bar-top"><button class="btn ghost sm" onclick="quizLeave()">← 離開</button>
     <div class="grow"><b>${Q.title}</b> <span class="muted">　${Q.n+1} / ${Q.qs.length}</span></div>
-    ${Q.hearts!=null?`<span class="hearts" id="hearts">${'❤️'.repeat(Q.hearts)}${'🖤'.repeat(3-Q.hearts)}</span>`:''}<div class="xpchip" id="xpchip"></div></div>
+    ${Q.mode==='practice'?'<span class="tag">練習・不計 XP</span>':''}
+    ${Q.hearts!=null?`<span class="hearts" id="hearts">${'❤️'.repeat(Math.max(Q.hearts,0))}${'🖤'.repeat(3-Math.max(Q.hearts,0))}</span>`:''}<div class="xpchip" id="xpchip"></div></div>
     <div class="topprog"><i style="width:${Q.n/Q.qs.length*100}%"></i></div>
     <div class="card" style="padding:24px 26px"><div class="qtype">${TYPE_LABEL[q.t]||'選擇題'}</div><div class="qtext">${q.q}</div>${q.code?codeBlock(q.code):''}`;
   if(q.t==='fill') h += `<div class="fillrow"><input class="field" id="fillIn" placeholder="輸入答案後按 Enter" autocomplete="off" spellcheck="false"><button class="btn" onclick="ansFill()">確認</button></div>`;
@@ -585,6 +640,7 @@ function renderQ(){
   if(q.t==='fill'){ const i=$('fillIn'); i.focus(); i.onkeydown=e=>{ if(e.key==='Enter') ansFill(); }; }
   if(q.t==='order') renderOrder();
 }
+const quizLocked = () => !Q || Q.answered || Date.now() < (Q.lockUntil||0);
 function renderOrder(){
   const area=$('orderArea'), pool=$('pool');
   area.innerHTML = Q.picked.length ? '' : '<div class="ph">從下方點選程式碼，依序組成正確的程式</div>';
@@ -592,53 +648,58 @@ function renderOrder(){
     b.onclick=()=>{ if(Q.answered) return; Q.picked.splice(k,1); Q.pool.push(p); renderOrder(); }; area.appendChild(b); });
   pool.innerHTML='';
   Q.pool.forEach((p,k)=>{ const b=document.createElement('button'); b.className='line'; b.innerHTML=highlight(p.l);
-    b.onclick=()=>{ if(Q.answered) return; Q.pool.splice(k,1); Q.picked.push(p); renderOrder(); }; pool.appendChild(b); });
+    b.onclick=()=>{ if(quizLocked()) return; Q.pool.splice(k,1); Q.picked.push(p); renderOrder(); }; pool.appendChild(b); });
 }
 function ansMC(btn){
-  if(Q.answered) return; const q=Q.qs[Q.n], ok = +btn.dataset.i===q.a;
+  if(quizLocked()) return; const q=Q.qs[Q.n], ok = +btn.dataset.i===q.a;
   document.querySelectorAll('.opt').forEach(o=>{ o.disabled=true; if(+o.dataset.i===q.a) o.classList.add('correct'); });
   if(!ok) btn.classList.add('wrong');
   qDone(ok);
 }
 function ansFill(){
-  if(Q.answered) return; const q=Q.qs[Q.n], v=$('fillIn').value.trim();
+  if(quizLocked()) return; const q=Q.qs[Q.n], v=$('fillIn').value.trim();
   if(!v) return toast('先輸入答案喔！');
   const ok = q.ans.includes(v); $('fillIn').disabled=true; $('fillIn').style.borderColor = ok?'var(--good)':'var(--bad)';
   qDone(ok, ok?'':`正確答案：<code>${esc(q.ans[0])}</code>`);
 }
 function ansOrder(){
-  if(Q.answered) return; const q=Q.qs[Q.n];
+  if(quizLocked()) return; const q=Q.qs[Q.n];
   if(Q.pool.length) return toast('還有程式碼片段沒放進去！');
   const ok = Q.picked.every((p,k)=>p.l===q.lines[k]); $('orderBtn').classList.add('hidden');
   qDone(ok, ok?'':`正確順序：${codeBlock(q.lines.join('\n'))}`);
 }
 function qDone(ok, extra=''){
-  Q.answered = true; const q = Q.qs[Q.n];
-  if(ok){ Q.correct++; combo++; const gain = 10 + Math.min(combo-1,5)*2; addXP(gain);
-    if(combo>=3 && combo%3===0) toast(`🔥 ${combo} 連對！`);
-    $('feedback').innerHTML = `<div class="explain ok"><b>✅ 答對了！ +${gain} XP</b><br>${q.ex}</div>`;
+  Q.answered = true; const q = Q.qs[Q.n], si = Q.order[Q.n];
+  if(ok){
+    Q.correct++; combo++;
+    let head = '✅ 答對了！';
+    if(Q.mode!=='practice'){ const d = awardXP(Q.idPrefix+si, 15); /* 每題固定 15 XP，只領一次 */ head += d ? ` +${d} XP` : '（這題已領過 XP）'; }
+    if(combo>=2) head += `　🔥 連對 ${combo} 題`;
+    $('feedback').innerHTML = `<div class="explain ok"><b>${head}</b><br>${q.ex}</div>`;
     $('xpchip')?.classList.add('pop');
-  } else { combo=0; if(Q.hearts!=null) Q.hearts--; Q.wrong.push(q);
+  } else {
+    combo=0; if(Q.hearts!=null) Q.hearts--; Q.wrongIdx.push(si); Q.wrong.push(q);
     $('feedback').innerHTML = `<div class="explain no"><b>❌ 再想想！</b>${extra?'<br>'+extra:''}<br>${q.ex}</div>`;
     document.querySelector('.card')?.classList.add('shake');
     if($('hearts')) $('hearts').textContent = '❤️'.repeat(Math.max(Q.hearts,0))+'🖤'.repeat(3-Math.max(Q.hearts,0));
   }
-  const end = Q.n===Q.qs.length-1 || (Q.hearts!=null && Q.hearts<=0);
-  $('feedback').innerHTML += `<div class="actions"><button class="btn amber" id="nextBtn" onclick="qNext()">${end?'看結果':'下一題 →'}</button></div>`;
+  quizSave();
+  $('feedback').innerHTML += `<div class="actions"><button class="btn amber" id="nextBtn" onclick="qNext()">${quizEnded()?'看結果':'下一題 →'}</button></div>`;
   $('nextBtn').focus();
 }
 function qNext(){
-  if(Q.n===Q.qs.length-1 || (Q.hearts!=null && Q.hearts<=0)) return Q.onFinish(Q);
-  Q.n++; renderQ();
+  if(!Q || !Q.answered) return;
+  if(quizEnded()){ quizClear(); return Q.onFinish(Q); }
+  Q.n++; quizSave(); renderQ();
 }
 function finishCourse(c, q){
   const total=q.qs.length, failed = q.hearts<=0, r=q.correct/total;
   const stars = failed?0 : r===1?3 : r>=0.8?2 : r>=0.6?1 : 0;
   const prev = U.stars[c.id]||0;
   if(stars>prev) U.stars[c.id]=stars;
-  if(stars===3 && prev<3) addXP(30);
+  const bonus = stars===3 ? awardXP('star3:'+c.id, 30) : 0;
   persist(); checkAch();
-  const msg = failed?'愛心用完了！看看錯題，再挑戰一次吧 💪' : stars===3?'完美！滿分通關 🏆'+(prev<3?'（首次三星 +30 XP）':'') : stars?'通關成功！🎉' : '差一點！答對 3 題以上才算通過。';
+  const msg = failed?'愛心用完了！看看錯題，再挑戰一次吧 💪' : stars===3?'完美！滿分通關 🏆'+(bonus?`（首次三星 +${bonus} XP）`:'') : stars?'通關成功！🎉' : `差一點！答對 ${Math.ceil(total*0.6)} 題以上才算通過。`;
   const all = allCourses().filter(x=>x.kind===c.kind), i = all.indexOf(c), nx = all[i+1];
   const nextBtn = nx && unlocked(nx) ? `<button class="btn amber" onclick="go('#lesson/${nx.id}')">下一課：${nx.title} →</button>` : '';
   setView(header('測驗結果') + `<div class="card result fade"><div style="font-size:60px">${failed?'🪫':stars===3?'🏆':stars?'🤖':'🔧'}</div>
@@ -647,43 +708,49 @@ function finishCourse(c, q){
     <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px">
       <button class="btn ghost" onclick="go('#${c.kind==='main'?'path':'electives'}')">回課程列表</button>
       <button class="btn ghost" onclick="go('#lesson/${c.id}')">📖 複習課文</button>
-      <button class="btn" onclick="go('#quiz/${c.id}')">再挑戰一次</button>${nextBtn}</div>
+      <button class="btn" onclick="Q=null;route()">再挑戰一次（重新抽題）</button>${nextBtn}</div>
     ${q.wrong.length?`<div class="review"><h3>📝 錯題複習</h3>${q.wrong.map(w=>`<div>${w.q}<br><span class="muted">${w.ex}</span></div>`).join('')}</div>`:''}</div>`);
 }
 
 /* ======================== 每日挑戰 ======================== */
 function seeded(str){ let h=1779033703; for(const c of str) h=Math.imul(h^c.charCodeAt(0),3432918353); return ()=>{ h=Math.imul(h^(h>>>16),2246822507); h=Math.imul(h^(h>>>13),3266489909); return ((h^=h>>>16)>>>0)/4294967296; }; }
+function dailyPool(){   // 只從已解鎖的範圍出題
+  const v3open = unlocked(course('v1'));
+  const cs = allCourses().filter(c=>c.kind==='main' ? unlocked(c) : v3open);
+  return [...cs.flatMap(c=>c.qs), ...DEBUG.filter(b=>!b.pts && (b.topic==='Java' || v3open)).map(b=>({t:'mc', q:b.q, code:b.code, opts:b.opts, a:b.a, ex:b.ex}))];
+}
 function dailyQs(d){
-  const pool = [...allCourses().flatMap(c=>c.qs), ...DEBUG.map(b=>({t:'mc', q:b.q, code:b.code, opts:b.opts, a:b.a, ex:b.ex}))];
-  const rnd = seeded('frc-daily-'+d), picked = new Set();
-  while(picked.size<5) picked.add(Math.floor(rnd()*pool.length));
+  const pool = dailyPool(), rnd = seeded('frc-daily-'+d+'-'+pool.length), picked = new Set();
+  while(picked.size<Math.min(5,pool.length)) picked.add(Math.floor(rnd()*pool.length));
   return [...picked].map(i=>pool[i]);
 }
-function vDaily(){
+function vDaily(a){
   const d = today(), done = U.daily.days[d];
-  setView(header('📅 每日挑戰', '每天 5 題，從所有課程與除錯題中隨機出題（每個人當天題目相同）') + `
+  if(a==='scored' || a==='practice'){
+    if(a==='scored' && done!==undefined){ location.replace('#daily'); return; }
+    return startQuiz({ key:`d:${d}:${a}`, src:dailyQs(d), idPrefix:`daily:${d}:`, mode:a, hearts:null,
+      title:`📅 每日挑戰 ${d}${a==='practice'?'（練習）':''}`, onFinish:q=>dailyFinish(d, a, q) });
+  }
+  setView(header('📅 每日挑戰', '每天 5 題，從你已解鎖的課程與除錯題中隨機出題') + `
    <div class="grid g2"><div class="card fade">
-     <div style="display:flex;gap:14px;align-items:center"><div style="font-size:48px">${done!==undefined?'✅':'🎯'}</div><div>
+     <div style="display:flex;gap:14px;align-items:center"><div style="font-size:40px">${done!==undefined?'✅':'🎯'}</div><div>
        <h2 style="margin:0">${d}</h2><div class="muted">${done!==undefined?`今日成績：${done} / 5，明天再來！`:'今天的挑戰還沒開始'}</div></div></div>
      ${calHTML()}
-     <div style="margin-top:16px">${done!==undefined?`<button class="btn ghost" onclick="dailyStart(true)">再練習一次（不計分）</button>`:`<button class="btn amber" style="width:100%;padding:13px" onclick="dailyStart(false)">開始挑戰 →</button>`}</div>
+     <div style="margin-top:16px">${done!==undefined?`<button class="btn ghost" onclick="this.disabled=true;go('#daily/practice')">再練習一次（不計 XP）</button>`:`<button class="btn amber" style="width:100%;padding:13px" onclick="this.disabled=true;go('#daily/scored')">開始挑戰 →</button>`}</div>
    </div>
    <div class="card fade"><b style="font-size:16px">規則</b><ul class="muted" style="line-height:1.9;padding-left:20px;margin:8px 0 0">
      <li>沒有愛心限制，5 題全部作答</li><li>每答對一題得 XP，完成再加 <b style="color:var(--amber)">+40 XP</b></li>
-     <li>連續每天完成可以累積 🔥 天數（目前 <b>${effStreak(U)}</b> 天，最高 ${U.daily.best} 天）</li><li>每天只有第一次挑戰會計分</li></ul></div></div>`);
+     <li>連續每天完成可以累積 🔥 天數（目前 <b>${effStreak(U)}</b> 天，最高 ${U.daily.best} 天）</li><li>每天只有第一次挑戰會計分，之後是練習模式</li></ul></div></div>`);
 }
-function dailyStart(practice){
-  const d = today();
-  startQuiz({ title:`📅 每日挑戰 ${d}${practice?'（練習）':''}`, qs:dailyQs(d), hearts:null, onFinish:q=>{
-    if(!practice && U.daily.days[d]===undefined){
-      U.daily.days[d] = q.correct;
-      U.daily.streak = U.daily.last===addDays(d,-1) ? U.daily.streak+1 : 1;
-      U.daily.last = d; U.daily.best = Math.max(U.daily.best, U.daily.streak);
-      addXP(40); persist(); checkAch();
-      toast(`🔥 每日挑戰完成！連續 ${U.daily.streak} 天`);
-    }
-    go('#daily');
-  }});
+function dailyFinish(d, mode, q){
+  if(mode==='scored' && U.daily.days[d]===undefined){
+    U.daily.days[d] = q.correct;
+    U.daily.streak = U.daily.last===addDays(d,-1) ? U.daily.streak+1 : 1;
+    U.daily.last = d; U.daily.best = Math.max(U.daily.best, U.daily.streak);
+    const g = awardXP(`daily:${d}:done`, 40); persist(); checkAch();
+    toast(`🔥 每日挑戰完成！連續 ${U.daily.streak} 天${g?`　+${g} XP`:''}`);
+  } else toast(`練習完成：答對 ${q.correct} / ${q.qs.length}`);
+  location.replace('#daily');
 }
 
 /* ======================== 程式實作 ======================== */
@@ -694,7 +761,7 @@ function vPractice(id){
   EX = ex;
   const cats = [...new Set(CODE_EX.map(e=>e.cat))];
   const diffName = {easy:'簡單',medium:'中等',hard:'困難'};
-  setView(header('💻 程式實作', `在編輯器中親手寫程式，按「執行檢查」自動檢查程式結構（已完成 ${Object.keys(U.code).length} / ${CODE_EX.length}）`) + `
+  setView(header('💻 程式實作', `在編輯器中親手寫程式，按「執行檢查」自動檢查程式結構（已完成 <span data-cnt="code">${Object.keys(U.code).length}</span> / ${CODE_EX.length}）`) + `
    <div class="ide fade"><div class="card exlist">${cats.map(cat=>`<div class="grp">${cat}</div>`+CODE_EX.filter(e=>e.cat===cat).map(e=>
       `<button class="${e.id===ex.id?'on':''}" onclick="go('#practice/${e.id}')"><span class="ck ${U.code[e.id]?'ok':''}">${U.code[e.id]?'✓':''}</span><span style="flex:1">${e.time?'🎯 ':''}${e.title}</span><span class="tag ${e.diff}">${diffName[e.diff]}</span></button>`).join('')).join('')}</div>
     <div class="card" style="min-width:0">
@@ -704,7 +771,7 @@ function vPractice(id){
       <div class="editor"><div class="gut" id="gut">1</div><div class="wrap"><pre id="hl"></pre><textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div></div>
       <div class="toolbar"><button class="btn good" onclick="runChecks()">▶ 執行檢查</button><button class="btn ghost" id="btnHint" onclick="exHint()">💡 提示</button>
         <button class="btn ghost" id="btnAns" onclick="exAnswer()">👁 看答案</button><div class="grow"></div><button class="btn ghost" onclick="exReset()">↺ 重設</button></div>
-      <div class="muted" style="font-size:12.5px;margin-top:8px">Ctrl + Enter 執行檢查・Tab 縮排・會自動儲存草稿。※ 檢查的是程式結構，不會真的編譯執行。</div>
+      <div class="muted" style="font-size:12.5px;margin-top:8px">Ctrl + Enter 執行檢查・Tab 縮排・Esc 跳出編輯器・會自動儲存草稿。※ 檢查的是程式結構（含括號、亂碼檢查），不會真的編譯執行。</div>
       <div id="exOut" style="margin-top:12px"></div>
       ${(()=>{ const i=CODE_EX.indexOf(ex), nx=CODE_EX[i+1]; return nx?`<div class="actions"><button class="btn ghost sm" onclick="go('#practice/${nx.id}')">下一題：${nx.title} →</button></div>`:''; })()}
     </div></div>`);
@@ -726,6 +793,7 @@ function edInsert(ed, text, selStart, selEnd){
 }
 function edKey(e){
   const ed=e.target, s=ed.selectionStart, en=ed.selectionEnd, v=ed.value;
+  if(e.key==='Escape'){ e.preventDefault(); ed.blur(); (document.querySelector('.toolbar .btn') || document.querySelector('.actions .btn'))?.focus(); return; }
   if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); return runChecks(); }
   if(ed.readOnly) return;
   if(e.key==='Tab'){ e.preventDefault(); edInsert(ed, '    ', s, en); }
@@ -739,30 +807,88 @@ function edKey(e){
     if(/^\s{4,}$/.test(line)){ e.preventDefault(); edInsert(ed, line.slice(4)+'}', lineStart, en); }
   }
 }
-const stripComments = s => s.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/[^\n]*/g,'');
+const stripComments = s => scanCode(s).soft;
+/* ---- 程式檢查器 ----
+   1. 先挖掉註解，字串內容另外遮住：plain 把字串內容全換成 _；soft 只遮掉字串裡的符號（保留文字）。
+      檢查規則本身有寫到 " 的（例如要求 .named("Shoot")）用 soft，其他一律用 plain，
+      所以把關鍵字藏在字串或註解裡都不算數。
+   2. 括號要成對。3. 看不懂的行太多（亂打字）直接不通過。 */
+function scanCode(src){
+  let plain='', soft='', i=0; const n=src.length;
+  while(i<n){
+    const c=src[i], d=src[i+1];
+    if(c==='/' && d==='/'){ while(i<n && src[i]!=='\n') i++; continue; }
+    if(c==='/' && d==='*'){ const e=src.indexOf('*/', i+2), end = e<0 ? n : e+2, nl = src.slice(i,end).replace(/[^\n]/g,''); plain+=nl+' '; soft+=nl+' '; i=end; continue; }
+    if(c==='"' || c==="'"){
+      let j=i+1, body='';
+      while(j<n && src[j]!==c && src[j]!=='\n'){ if(src[j]==='\\' && j+1<n){ body+=src[j]+src[j+1]; j+=2; } else body+=src[j++]; }
+      const close = src[j]===c ? c : '';
+      plain += c + body.replace(/./g,'_') + close;
+      soft  += c + body.replace(/[;=(){}\[\].,+\-*\/<>!&|:?%]/g,'_') + close;
+      i = close ? j+1 : j; continue;
+    }
+    plain+=c; soft+=c; i++;
+  }
+  return {plain, soft};
+}
+const JAVA_WORDS = new Set('int double boolean long float char byte short var void final static public private protected return new else throw throws case extends implements import package class interface enum record abstract synchronized default instanceof do try catch finally if for while switch break continue super this assert transient volatile native sealed permits non yield'.split(' '));
+function codeIssues(plain){
+  const issues = [], st = [], pair = {')':'(', ']':'[', '}':'{'};
+  let bad = false;
+  for(const ch of plain){
+    if(ch==='(' || ch==='[' || ch==='{') st.push(ch);
+    else if(pair[ch] && st.pop()!==pair[ch]){ bad = true; break; }
+  }
+  if(bad || st.length) issues.push('括號沒有成對（小括號、中括號或大括號少了或多了），這樣的程式無法編譯');
+  const lines = plain.split('\n').map(l=>l.trim()).filter(Boolean);
+  const okEnd = l => /[;{}(,=+\-*\/&|?:<>]$/.test(l) || /\)$/.test(l) && /^(if|else|for|while|switch|catch|do|@)/.test(l)
+    || /^[{}().+\-*\/&|?:]/.test(l) || /^@\w+(\(.*\))?$/.test(l) || /^(else|do|try|finally)$/.test(l) || /->\s*\{?$/.test(l) || /^(case|default)\b.*:$/.test(l);
+  const weird = l => {
+    if(/[^\x00-\x7f]/.test(l)) return true;                       // 字串和註解外出現中文或全形符號
+    const toks = l.match(/[A-Za-z_]\w*|\S/g) || [];
+    for(let k=0;k+1<toks.length;k++){                              // 兩個小寫開頭的識別字連在一起（例如 asdf qwer）
+      const a=toks[k], b=toks[k+1];
+      if(/^[a-z_]\w*$/.test(a) && /^[A-Za-z_]\w*$/.test(b) && !JAVA_WORDS.has(a) && !JAVA_WORDS.has(b)) return true;
+    }
+    return false;
+  };
+  const weirdLines = lines.filter(weird), badLines = lines.filter(l=>!okEnd(l) || weird(l));
+  if(weirdLines.length || badLines.length>=2 || (badLines.length && badLines.length/lines.length>=0.25))
+    issues.push(`有 ${badLines.length} 行看不懂的程式碼（例如「${(weirdLines[0]||badLines[0]).slice(0,24)}」），請確認沒有亂打字、少了分號或用到全形符號`);
+  return issues;
+}
+function gradeCode(ex, src){
+  const {plain, soft} = scanCode(src);
+  const issues = codeIssues(plain);
+  const pick = re => re.source.includes('"') ? soft : plain;
+  const hit = ex.checks.map(c=>c.re.test(pick(c.re)));
+  const forbid = (ex.forbid||[]).filter(f=>f.fn ? f.fn(plain, soft) : f.re.test(pick(f.re)));
+  return { hit, res: hit.map(h=>h && !issues.length), forbid, issues };
+}
 function runChecks(fromExam){
   if(EXAM && !fromExam){ $('exOut').innerHTML = '<div class="tip">⏱ 術科作答中不顯示檢查結果，按「交卷」或時間到才會計分。</div>'; return; }
-  const ex=EX, code = stripComments($('ed').value);
-  const res = ex.checks.map(c=>({ok:c.re.test(code), msg:c.msg}));
-  const bad = (ex.forbid||[]).filter(f=>f.re.test(code)).map(f=>({ok:false, msg:'🚫 '+f.msg}));
+  const ex=EX, code = $('ed').value, g = gradeCode(ex, code);
+  const res = ex.checks.map((c,k)=>({ok:g.hit[k], msg:c.msg}));
+  const bad = [...g.issues.map(m=>({ok:false, msg:'🧱 '+m})), ...g.forbid.map(f=>({ok:false, msg:'🚫 '+f.msg}))];
   const all = [...bad, ...res], pass = all.every(r=>r.ok);
   let html = `<div class="checks">${all.map(r=>`<div class="${r.ok?'ok':'no'}">${r.ok?'✅':'❌'} <span>${r.ok?'<b>符合</b>　':''}${esc(r.ok?r.msg.replace(/^找不到\s*/,'需要 '):r.msg)}</span></div>`).join('')}</div>`;
   if(pass){
     const first = !U.code[ex.id];
-    const g = xpFor(ex);
-    if(first){ U.code[ex.id]=true; addXP(g); persist(); }
-    html = `<div class="explain ok"><b>🎉 全部通過！${first?` +${g} XP`:''}</b> 程式結構正確。</div>` + html;
+    if(first) U.code[ex.id]=true;
+    const gx = awardXP('code:'+ex.id, xpFor(ex)); persist();
+    html = `<div class="explain ok"><b>🎉 全部通過！${gx?` +${gx} XP`:''}</b> 程式結構正確。</div>` + html;
     toast('✅ 檢查通過！');
     const ck = document.querySelector('.exlist .on .ck'); if(ck){ ck.classList.add('ok'); ck.textContent='✓'; }
   }
   if(ex.pts && fromExam!==true) html += `<div class="tip" style="margin-top:10px">🎯 若現在交卷，術科得分 <b>${fmtPts(examScore(ex, code))}</b> / ${ex.pts} 分</div>`;
+  if(!pass && bad.length && res.some(r=>r.ok)) html += `<div class="muted" style="font-size:13px;margin-top:8px">※ 上面打勾的項目寫法有出現，但程式有 🧱 / 🚫 的問題時整題不算通過。</div>`;
   $('exOut').innerHTML = html;
 }
 
 /* ---- 術科模式：倒數計時與配分 ---- */
 let EXAM = null;
 const fmtPts = n => Number.isInteger(n) ? n : n.toFixed(1);
-const examScore = (ex, code) => ex.checks.reduce((s,c)=>s+(c.re.test(code)?(c.p ?? ex.pts/ex.checks.length):0), 0);
+const examScore = (ex, code) => { const g = gradeCode(ex, code); return g.forbid.length ? 0 : ex.checks.reduce((s,c,k)=>s+(g.res[k]?(c.p ?? ex.pts/ex.checks.length):0), 0); };
 function examIdleHTML(ex){
   const best = U.exam?.[ex.id];
   return `<div class="exam-info">⏱ <b>術科模式</b>：從初始程式碼重新作答，倒數 ${ex.time} 分鐘；作答中不能看提示、答案或檢查結果，時間到自動交卷計分。${best!=null?`<br><span class="muted">最佳成績 ${fmtPts(best)} / ${ex.pts} 分</span>`:''}</div><button class="btn sm" onclick="examStart()">⏱ 開始計時</button>`;
@@ -795,7 +921,7 @@ function examFinish(timeUp){
   const ed = $('ed'); ed.readOnly = true;
   $('btnHint').disabled = false; $('btnAns').disabled = false;
   runChecks(true);
-  const sc = examScore(ex, stripComments(ed.value)), prev = U.exam[ex.id];
+  const sc = examScore(ex, ed.value), prev = U.exam[ex.id];
   const better = prev==null || sc>prev;
   if(better){ U.exam[ex.id] = sc; persist(); }
   $('exOut').insertAdjacentHTML('afterbegin', `<div class="explain ${sc===ex.pts?'ok':'no'}"><b>${timeUp?'⏰ 時間到！':'✋ 已交卷'}　術科得分 ${fmtPts(sc)} / ${ex.pts} 分</b><br>用時 ${Math.floor(used/60)} 分 ${used%60} 秒${better&&prev!=null?'・🏅 新的最佳成績！':''}</div>`);
@@ -803,32 +929,41 @@ function examFinish(timeUp){
 }
 function exHint(){ $('exOut').innerHTML = `<div class="tip">💡 ${EX.hint}</div>`; }
 async function exAnswer(){
+  if(TEAM.cfg && TEAM.cfg.practiceAnswers===false) return $('exOut').innerHTML = '<div class="tip">🔒 管理員目前關閉了「看答案」，先用提示想想看，或去學習專區查語法。</div>';
   if(!U.code[EX.id] && !U.peek[EX.id]){ if(!await ask('看答案後，這題完成時的 XP 會減半。確定要看嗎？', {ok:'看答案'})) return; U.peek[EX.id]=true; persist(); }
   $('exOut').innerHTML = `<div class="tip"><b>參考答案</b>（可以點「套用」放進編輯器）${codeBlock(EX.answer)}<button class="btn sm" onclick="$('ed').value=EX.answer;$('ed').dispatchEvent(new Event('input'))">套用到編輯器</button></div>`;
 }
 async function exReset(){ if(!await ask('把程式碼恢復成一開始的樣子？', {ok:'重設'})) return; $('ed').value=EX.starter; $('ed').dispatchEvent(new Event('input')); $('exOut').innerHTML=''; }
 
-/* ======================== 除錯挑戰 ======================== */
+/* ======================== 除錯挑戰 ========================
+   選項每次顯示都重新洗牌；答錯會公布解答，之後再答對就不計 XP、也不算「解出」。 */
 let dbgFilter = {diff:'all', topic:'all'};
 function vDebug(){
   const list = DEBUG.filter(b=>(dbgFilter.diff==='all'||b.diff===dbgFilter.diff)&&(dbgFilter.topic==='all'||b.topic===dbgFilter.topic));
   const diffName = {all:'全部',easy:'簡單',medium:'中等',hard:'困難'};
-  setView(header('🐞 除錯挑戰', `在 bug 跑到機器人上之前抓到它！已解出 ${Object.keys(U.debug).length} / ${DEBUG.length}（首次答對 +15 XP）`) + `
+  setView(header('🐞 除錯挑戰', `在 bug 跑到機器人上之前抓到它！已解出 <span data-cnt="debug">${Object.keys(U.debug).length}</span> / ${DEBUG.length}（第一次就答對 +15 XP）`) + `
    <div class="filters"><div class="tabs">${Object.keys(diffName).map(k=>`<button class="${dbgFilter.diff===k?'on':''}" onclick="dbgFilter.diff='${k}';vDebug()">${diffName[k]}</button>`).join('')}</div>
      <div class="tabs">${['all','Java','v3','延伸'].map(k=>`<button class="${dbgFilter.topic===k?'on':''}" onclick="dbgFilter.topic='${k}';vDebug()">${k==='all'?'全部主題':k}</button>`).join('')}</div></div>
-   ${list.map((b,i)=>`<div class="card bug fade" id="bug-${b.id}"><div class="head"><span class="tag ${b.diff}">${diffName[b.diff]}</span><span class="tag ${b.topic==='Java'?'java':b.topic==='v3'?'v3':''}">${b.topic}</span>${b.pts?`<span class="tag exam">🎯 術科・配分 ${b.pts} 分</span>`:''}
-      <h3>#${DEBUG.indexOf(b)+1}　${b.q}</h3>${U.debug[b.id]?'<span class="tag easy">✓ 已解出</span>':''}</div>${codeBlock(b.code)}
-      <div class="opts">${b.opts.map((o,k)=>`<button class="opt" data-i="${k}" onclick="ansBug('${b.id}',${k})"><span class="k">${'ABCD'[k]}</span><span>${o}</span></button>`).join('')}</div><div class="fb"></div></div>`).join('') || '<div class="empty">這個篩選條件下沒有題目</div>'}`);
+   ${list.map(b=>`<div class="card bug fade" id="bug-${b.id}"><div class="head"><span class="tag ${b.diff}">${diffName[b.diff]}</span><span class="tag ${b.topic==='Java'?'java':b.topic==='v3'?'v3':''}">${b.topic}</span>${b.pts?`<span class="tag exam">🎯 術科・配分 ${b.pts} 分</span>`:''}
+      <h3>#${DEBUG.indexOf(b)+1}　${b.q}</h3>${U.debug[b.id]?'<span class="tag easy">✓ 已解出</span>':U.dbgSeen?.[b.id]?'<span class="tag">看過解答</span>':''}</div>${codeBlock(b.code)}
+      <div class="opts">${bugOpts(b)}</div><div class="fb"></div></div>`).join('') || '<div class="empty">這個篩選條件下沒有題目</div>'}`);
 }
+const bugOpts = b => shuffle(b.opts.map((_,k)=>k)).map((oi,pos)=>`<button class="opt" data-i="${oi}" onclick="ansBug('${b.id}',${oi})"><span class="k">${'ABCD'[pos]}</span><span>${b.opts[oi]}</span></button>`).join('');
 function ansBug(id, k){
   const b = DEBUG.find(x=>x.id===id), el = $('bug-'+id); if(el.dataset.done) return; el.dataset.done=1;
   const ok = k===b.a;
   el.querySelectorAll('.opt').forEach(o=>{ o.disabled=true; if(+o.dataset.i===b.a) o.classList.add('correct'); if(+o.dataset.i===k && !ok) o.classList.add('wrong'); });
-  let gain = '';
-  if(ok && !U.debug[id]){ U.debug[id]=true; addXP(15); persist(); gain=' +15 XP'; }
-  el.querySelector('.fb').innerHTML = `<div class="explain ${ok?'ok':'no'}"><b>${ok?'✅ 抓到了！'+gain:'❌ 不是這個'}</b><br>${b.ex}</div>${ok?'':`<div class="actions"><button class="btn ghost sm" onclick="retryBug('${id}')">再試一次</button></div>`}`;
+  U.dbgSeen = U.dbgSeen || {};
+  let head;
+  if(ok){
+    if(U.debug[id]) head = '✅ 抓到了！（之前已解出）';
+    else if(U.dbgSeen[id]) head = '✅ 抓到了！不過已看過解答，本題不計 XP';
+    else { U.debug[id]=true; const g = awardXP('debug:'+id, 15); head = `✅ 抓到了！${g?` +${g} XP`:''}`; }
+  } else { if(!U.debug[id]) U.dbgSeen[id] = true; head = '❌ 不是這個（已公布解答，之後再答對不計 XP）'; }
+  persist(); checkAch();
+  el.querySelector('.fb').innerHTML = `<div class="explain ${ok?'ok':'no'}"><b>${head}</b><br>${b.ex}</div>${ok?'':`<div class="actions"><button class="btn ghost sm" onclick="retryBug('${id}')">再試一次</button></div>`}`;
 }
-function retryBug(id){ const el=$('bug-'+id); delete el.dataset.done; el.querySelectorAll('.opt').forEach(o=>{o.disabled=false;o.classList.remove('correct','wrong');}); el.querySelector('.fb').innerHTML=''; }
+function retryBug(id){ const el=$('bug-'+id), b=DEBUG.find(x=>x.id===id); delete el.dataset.done; el.querySelector('.opts').innerHTML = bugOpts(b); el.querySelector('.fb').innerHTML=''; }
 
 /* ======================== 學習專區 ======================== */
 let learnTab = 'lib', refQuery = '', refCat = '全部';
@@ -839,7 +974,7 @@ function vLearn(){
     const groups = [['☕ 主線・Java 基礎', c=>c.kind==='main'&&c.track==='java'], ['⚙️ 主線・Commands v3', c=>c.kind==='main'&&c.track==='v3'], ['🧩 延伸課程', c=>c.kind==='elective']];
     body = groups.map(([label, f])=>`<div class="sec-title">${label}</div><div class="grid g2">${allCourses().filter(f).map(c=>`
       <div class="card fade"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><span style="font-size:24px">${c.icon}</span><b style="flex:1;font-size:16px">${c.title}</b>${U.learned[c.id]?'<span class="tag easy">已讀</span>':''}</div>
-       ${c.lessons.map((l,k)=>`<div class="libitem" onclick="go('#read/${c.id}/${k}')"><span class="n">${k+1}</span><span style="flex:1;font-size:14px">${l.title}</span><span class="muted">›</span></div>`).join('')}</div>`).join('')}</div>`).join('');
+       ${c.lessons.map((l,k)=>`<button type="button" class="libitem" onclick="go('#read/${c.id}/${k}')"><span class="n">${k+1}</span><span style="flex:1;font-size:14px">${l.title}</span><span class="muted">›</span></button>`).join('')}</div>`).join('')}</div>`).join('');
   } else {
     const cats = ['全部', ...new Set(REFERENCE.map(r=>r.cat))];
     body = `<div class="filters"><input class="field" id="refQ" placeholder="🔎 搜尋語法、方法名稱或概念，例如 yield、lambda、PID…" style="max-width:420px" value="${esc(refQuery)}">
@@ -851,7 +986,8 @@ function vLearn(){
 function renderRef(){
   const q = refQuery.trim().toLowerCase();
   const list = REFERENCE.filter(r=>(refCat==='全部'||r.cat===refCat) && (!q || (r.term+r.desc+r.code+r.cat).toLowerCase().includes(q)));
-  $('refList').innerHTML = `<div class="grid g2">${list.map(r=>`<div class="card ref"><h4>${esc(r.term)} <span class="tag ${r.cat==='Commands v3'?'v3':r.cat==='Java 語法'?'java':''}">${r.cat}</span></h4><p>${esc(r.desc)}</p>${r.code?codeBlock(r.code):''}</div>`).join('')}</div>` || '<div class="empty">找不到符合的項目</div>';
+  $('refList').innerHTML = list.length ? `<div class="grid g2">${list.map(r=>`<div class="card ref"><h4>${esc(r.term)} <span class="tag ${r.cat==='Commands v3'?'v3':r.cat==='Java 語法'?'java':''}">${r.cat}</span></h4><p>${esc(r.desc)}</p>${r.code?codeBlock(r.code):''}</div>`).join('')}</div>`
+    : `<div class="card empty">找不到相關內容${q?`：「${esc(refQuery.trim())}」`:''}。換個關鍵字試試，例如 yield、lambda、PID。</div>`;
 }
 
 /* ======================== 排行榜 ======================== */
@@ -904,7 +1040,7 @@ function vProfile(){
   const myRank = isGuest ? '—' : (rankList('xp').findIndex(r=>r.me)+1 || '—');
   setView(header('👤 個人檔案') + `
    <div class="hello fade">${avatar(U.name,'width:76px;height:76px;font-size:30px;')}
-     <div style="flex:1"><h2>${esc(U.name)}${isGuest?'（訪客）':''}</h2><p>Lv ${li.lv}・${titleOf(li.lv)}　｜　${isGuest?'訪客模式':(U.sub?esc(U.email)+'　｜　':'')+'加入於 '+new Date(U.created).toLocaleDateString('zh-TW')}</p>
+     <div style="flex:1"><h2>${esc(U.name)}${isGuest?'（訪客）':''}</h2><p>Lv ${li.lv}・${titleOf(li.lv)}　｜　${isGuest?'訪客模式':(U.sub?esc(U.email)+'　｜　':'')+(U.realName?'真實姓名 '+esc(U.realName)+'　｜　':'')+'加入於 '+new Date(U.created).toLocaleDateString('zh-TW')}${U.isAdmin&&!isGuest?'　<span class="tag exam">管理員</span>':''}</p>
      <div class="prog" style="max-width:360px;margin-top:10px"><i style="width:${li.cur/li.need*100}%"></i></div><small class="muted">${li.cur} / ${li.need} XP 到下一級</small></div>
      <div style="display:flex;flex-direction:column;gap:8px">${isGuest?`<button class="btn amber" onclick="carryGuest=true;showAuth('register')">建立帳號保留進度</button>`:''}<button class="btn ghost" onclick="logout()">登出</button></div></div>
    <div class="grid g4" style="margin-top:14px">${[['🏅','排名',myRank],['⚡','總 XP',U.xp],['📚','通過課程',`${passed} / ${allCourses().length}`],['🐞','除錯題',`${Object.keys(U.debug).length} / ${DEBUG.length}`]]
@@ -967,9 +1103,12 @@ document.addEventListener('keydown', e=>{
 });
 
 /* ======================== 啟動 ======================== */
-(function boot(){
+function boot(){
   let s = db.session; try { s = s || sessionStorage.getItem('frc-academy-session'); } catch(e){}
   if(s && db.users[s]){ U = fixProfile(db.users[s]); isGuest=false; U.lastLogin=Date.now(); persist(); enterApp(); }
+  else if(s==='__guest__') enterGuest();
   else showAuth(Object.keys(db.users).length ? 'login' : 'register');
   teamInit();
-})();
+}
+// 等 exam.js、admin.js 都載入後才啟動，否則重新整理時直接開到考試等頁面會出錯
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

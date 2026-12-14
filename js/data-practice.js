@@ -13,6 +13,8 @@ const CODE_EX = [
    checks:[
     {re:/^(?=[\s\S]*int\s+teamNumber\s*=\s*8585\s*;)(?=[\s\S]*String\s+name\s*=\s*"[^"]+"\s*;)/, msg:'需要 int teamNumber = 8585; 和 String name = "你的名字";', p:1},
     {re:/System\.out\.println\s*\((?=[^;]*\bname\b)(?=[^;]*\bteamNumber\b)[^;]*\)\s*;/, msg:'println 裡要用 name 和 teamNumber 兩個變數組出句子', p:1}],
+   forbid:[{fn:(plain)=>(plain.match(/\bteamNumber\s*=(?!=)/g)||[]).length>1 || (plain.match(/\bname\s*=(?!=)/g)||[]).length>1,
+     msg:'teamNumber 或 name 宣告後又被重新指定，印出來的就不是題目要的值'}],
    hint:'字串可以用 + 接起來："我是 " + name + "，隊號 " + teamNumber',
    answer:'public class Main {\n    public static void main(String[] args) {\n        int teamNumber = 8585;\n        String name = "小明";\n        System.out.println("我是 " + name + "，隊號 " + teamNumber);\n    }\n}\n'},
  { id:'t-battery', cat:'Java 基礎', diff:'easy', title:'電池能不能用', time:5, pts:3,
@@ -22,6 +24,12 @@ const CODE_EX = [
     {re:/if\s*\(\s*(voltage\s*>=\s*12(\.0)?|voltage\s*<\s*12(\.0)?|12(\.0)?\s*<=\s*voltage)\s*\)/, msg:'需要用 if 判斷 voltage >= 12.0（注意 12.0 也算可用）', p:1},
     {re:/return\s+"可用"\s*;/, msg:'需要 return "可用";', p:1},
     {re:/return\s+"請更換"\s*;/, msg:'需要 return "請更換";', p:1}],
+   forbid:[{fn:(plain, soft)=>{   // 條件和回傳的字串要對得上，寫反就不算
+     const m = soft.match(/if\s*\(\s*(voltage\s*>=\s*12(?:\.0)?|12(?:\.0)?\s*<=\s*voltage|voltage\s*<\s*12(?:\.0)?|12(?:\.0)?\s*>\s*voltage)\s*\)\s*\{?\s*return\s+"(可用|請更換)"/);
+     if(!m) return false;
+     const high = /voltage\s*>=|<=\s*voltage/.test(m[1]);
+     return high ? m[2]!=='可用' : m[2]!=='請更換'; },
+     msg:'判斷寫反了：電壓 12.0 V 以上要回傳「可用」，以下才是「請更換」'}],
    hint:'「12.0 以上」包含 12.0，所以要用 >=，不是 >。',
    answer:'public static String batteryStatus(double voltage) {\n    if (voltage >= 12.0) {\n        return "可用";\n    } else {\n        return "請更換";\n    }\n}\n'},
  { id:'t-sum', cat:'Java 基礎', diff:'easy', title:'1 加到 100', time:5, pts:3,

@@ -35,7 +35,7 @@
       <a href="#home" data-r="home"><span class="ic">🏠</span><span class="t">首頁</span></a>
       <div class="sec">課程</div>
       <a href="#path" data-r="path"><span class="ic">🗺️</span><span class="t">主線課程</span></a>
-      <a href="#electives" data-r="electives"><span class="ic">🧩</span><span class="t">延伸課程</span><span class="new t">NEW</span></a>
+      <a href="#electives" data-r="electives"><span class="ic">🧩</span><span class="t">延伸課程</span></a>
       <a href="#learn" data-r="learn"><span class="ic">📚</span><span class="t">學習專區</span></a>
       <div class="sec">練習</div>
       <a href="#practice" data-r="practice"><span class="ic">💻</span><span class="t">程式實作</span></a>
@@ -44,8 +44,9 @@
       <a href="#exam" data-r="exam"><span class="ic">🎯</span><span class="t">術科考試</span></a>
       <div class="sec">社群</div>
       <a href="#rank" data-r="rank"><span class="ic">🏆</span><span class="t">排行榜</span></a>
+      <a href="#admin" data-r="admin" id="navAdmin" class="hidden"><span class="ic">🛠️</span><span class="t">管理後台</span></a>
     </nav>
-    <div class="me" id="me" onclick="location.hash='#profile'"></div>
+    <button type="button" class="me" id="me" onclick="location.hash='#profile'" aria-label="個人檔案"></button>
   </aside>
   <main class="main"><div id="view"></div></main>
 </div>
@@ -56,7 +57,9 @@
 <script src="js/data-core.js"></script>
 <script src="js/data-electives.js"></script>
 <script src="js/data-practice.js"></script>
+<script src="js/data-extra.js"></script>
 <script src="js/app.js"></script>
 <script src="js/exam.js"></script>
+<script src="js/admin.js"></script>
 </body>
 </html>
