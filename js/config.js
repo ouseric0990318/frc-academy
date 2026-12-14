@@ -1,7 +1,7 @@
 /* 全隊排行榜設定
    把 Google Apps Script「網頁應用程式」的網址貼在下面的引號裡（結尾是 /exec）。
    留空白的話，排行榜只會顯示這台電腦上的帳號。 */
-window.BOARD_URL = 'https://script.google.com/macros/s/AKfycbx9ZbfrBVvy3xwP6ikTbGWpP_fCjn_esAF5ff9eXxwDFl9ZXdm4OnW8W5pW7-tobJ3B/exec';
+window.BOARD_URL = 'https://script.google.com/macros/s/AKfycbwFrMjBfuIoNQzq3RvtHgT4Pggd1zdkbTrDyKxmYdZIMG0EwTQLZ8fwUA-Eyy_XJSDy/exec';
 
 /* Google 登入設定
    把 Google Cloud 的「OAuth 用戶端 ID」貼在下面的引號裡（結尾是 .apps.googleusercontent.com）。
