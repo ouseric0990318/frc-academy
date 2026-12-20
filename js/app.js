@@ -163,12 +163,15 @@ function teamEntry(u){
   return { name:u.name, xp:u.xp, lv:levelInfo(u.xp).lv,
     week:Object.entries(u.xpLog).filter(([d])=>d>=ws).reduce((s,[,x])=>s+x,0), ws,
     streak:u.daily.streak, dlast:u.daily.last || '',
-    courses:allCourses().filter(c=>(u.stars[c.id]||0)>=1).length };
+    courses:Math.max(allCourses().filter(c=>(u.stars[c.id]||0)>=1).length, u.boardCourses||0) };
 }
 function teamSyncSoon(){ clearTimeout(TEAM.t); TEAM.t = setTimeout(teamSync, 3000); }
 async function teamSync(){
   if(TEAM.state!=='on' || isGuest || !U) return;
   await teamKey();
+  // 換電腦或換網址時，這台瀏覽器的進度是 0：先沿用排行榜上自己那一列，避免把伺服器上的 XP 蓋成 0
+  if(U.sub){ const mine = (TEAM.rows||[]).find(r=>r.key===TEAM.myKey);
+    if(mine && (Number(mine.xp)||0) > U.xp){ U.xp = Number(mine.xp)||0; U.boardCourses = Math.max(U.boardCourses||0, Number(mine.courses)||0); db.users[ukey(U)] = U; saveDB(); updateUI(); } }
   const entry = teamEntry(U), sig = JSON.stringify(entry), name = ukey(U);
   if(TEAM.last[name]===sig) return;
   if(U.sub && !U.gToken){ if(!TEAM.writeErr){ TEAM.writeErr = true; teamRerender(); } return; }  // Google 帳號還沒拿到伺服器憑證
@@ -191,7 +194,7 @@ function teamDeleteMine(u){
 /* 術科考試成績上傳到試算表「術科成績」工作表（只有 Google 帳號才上傳，才知道是誰考的） */
 function teamExam(h, P){
   if(!TEAM.url || !U || !U.sub || !U.gToken) return;
-  const det = P.items.map(it=>`${it.no} -${h.det[it.no]?.lost||0}`).join('、');
+  const det = P.items.map(it=>`${it.no} -${h.det[it.no]?.lost||0}${h.det[it.no]?.err?'（自動評分異常，請人工檢查）':''}`).join('、');
   const why = P.items.filter(it=>!it.ex).map(it=>`${it.no}：${(h.why?.[it.no]||'（沒填）').replace(/\s+/g,' ')}`).join('｜');
   const how = h.forced==='leave' ? `離開 ${h.leaves} 次自動交卷` : h.timeUp ? '時間到' : '自行交卷';
   const code = P.items.filter(it=>it.ex).map(it=>`// ===== ${it.no} =====\n${h.code?.[it.no] ?? '（未作答）'}`).join('\n\n');
@@ -212,6 +215,7 @@ const ACH = [
   {id:'explore',icon:'🧭', name:'延伸探索者',  desc:'通過 3 門延伸課程',            test:u=>countStars(u,'elective')>=3},
   {id:'coder',  icon:'💻', name:'程式工匠',    desc:'完成 5 題程式實作',            test:u=>Object.keys(u.code).length>=5},
   {id:'coder2', icon:'🛠️', name:'實作大師',    desc:'完成全部程式實作',             test:u=>CODE_EX.every(e=>u.code[e.id])},
+  {id:'expert', icon:'🧠', name:'專家認證',    desc:'完成 1 題專家級程式實作',      test:u=>CODE_EX.some(e=>e.diff==='expert'&&u.code[e.id])},
   {id:'bug',    icon:'🐞', name:'除錯獵人',    desc:'解出 10 題除錯挑戰',           test:u=>Object.keys(u.debug).length>=10},
   {id:'d3',     icon:'🔥', name:'三天不間斷',  desc:'每日挑戰連續 3 天',            test:u=>u.daily.best>=3},
   {id:'d7',     icon:'📅', name:'一週全勤',    desc:'每日挑戰連續 7 天',            test:u=>u.daily.best>=7},
@@ -313,7 +317,7 @@ function renderGoogle(){
     <div class="auth-err" id="aErr" style="text-align:center"></div>
     <button class="btn ghost" style="width:100%;margin-top:6px" onclick="enterGuest()">以訪客身分試玩（不列入排行榜）</button>
     ${legacy?`<button type="button" class="linkbtn" onclick="showAuth('local')">使用舊的本機帳號登入</button>`:''}
-    <div class="auth-note">🔒 網站只會拿到你的 Google 名稱、email 和大頭貼，<b>拿不到你的密碼</b>。排行榜只顯示名稱；考試成績會連同 email 送到隊上的試算表給檢核人員看。學習進度存在這台電腦的瀏覽器裡。<br>共用電腦用完記得到「個人檔案」登出。<a href="privacy.html" target="_blank" style="color:var(--accent);margin-left:6px">隱私權政策</a></div>`;
+    <div class="auth-note">🔒 網站只會拿到你的 Google 名稱、email 和大頭貼，<b>拿不到你的密碼</b>。排行榜只顯示名稱；考試成績會連同 email 送到隊上的試算表給檢核人員看。學習進度存在這台電腦的瀏覽器裡。<br>共用電腦用完記得到「個人檔案」登出。<a href="privacy.html" target="_blank" style="color:var(--accent);margin-left:6px">隱私權政策</a><br>以前在舊網址（github.io）學過？<a href="${MIGRATE_URL}" style="color:var(--accent)">把進度搬過來</a></div>`;
   gMount();
 }
 let gReady = null;
@@ -528,7 +532,7 @@ function vElectives(){
   setView(header('🧩 延伸課程', '自由選修，不需解鎖。挑你們隊上正在做的機構開始吧！') +
    `<div class="grid auto">${ELECTIVES.map(e=>{ const st=U.stars[e.id]||0, learned=!!U.learned[e.id];
      return `<div class="card ecard fade"><div style="display:flex;gap:12px;align-items:center"><div class="eic">${e.icon}</div>
-       <div class="meta"><span class="tag ${e.level==='入門'?'easy':'medium'}">${e.level}</span><span class="tag">⏱ ${e.mins} 分</span><span class="tag">${e.lessons.length} 頁・${e.qs.length} 題</span></div></div>
+       <div class="meta"><span class="tag ${{'入門':'easy','進階':'medium','高階':'hard'}[e.level]}">${e.level}</span><span class="tag">每題 ${XP_LV[e.level]} XP</span><span class="tag">⏱ ${e.mins} 分</span><span class="tag">${e.lessons.length} 頁・${e.qs.length} 題</span></div></div>
        <h3>${e.title}</h3><p>${e.desc}</p>
        <div style="display:flex;align-items:center;gap:8px">${starsHTML(st)}${learned?'<span class="tag easy">已上課</span>':''}</div>
        <div class="acts">${courseActs(e)}</div></div>`; }).join('')}</div>
@@ -554,7 +558,7 @@ function renderReader(){
       ${mode==='read'?'<span class="tag">📚 學習專區</span>':''}<div class="xpchip" id="xpchip"></div></div>
     <div class="topprog"><i style="width:${(page+1)/n*100}%"></i></div>
     <div class="card lesson" style="padding:28px 32px">
-      <h2>${p.title}</h2>${p.body}${p.code?codeBlock(p.code):''}
+      <h2>${p.title}</h2>${p.body}${p.code?codeBlock(p.code):''}${p.code&&/static void main/.test(p.code)?'<button class="btn sm" onclick="lessonRun()">▶ 執行看看</button><div id="lessonOut"></div>':''}
       ${p.think?`<div class="think"><b>🤔 想一想：</b>${p.think.q}<div><button class="btn ghost sm" style="margin-top:10px" onclick="this.parentNode.nextElementSibling.classList.remove('hidden');this.remove()">看答案</button></div><div class="ans hidden">💡 ${p.think.a}</div></div>`:''}
       ${p.tip?`<div class="tip">📌 ${p.tip}</div>`:''}
     </div>
@@ -565,6 +569,7 @@ function renderReader(){
     </div>
     <p class="muted" style="text-align:center;font-size:12.5px;margin-top:10px">鍵盤 ← → 也可以翻頁</p></div>`);
 }
+function lessonRun(){ $('lessonOut').innerHTML = execHTML(READER.c.lessons[READER.page].code); }
 function readerJump(k){ READER.page=k; renderReader(); }
 function readerGo(d){
   const {c, page, mode} = READER;
@@ -596,7 +601,7 @@ function vQuiz(id){
   const c = course(id); if(!c) return go('#home');
   if(!unlocked(c)) { toast('🔒 先通過前一關才能測驗'); return go('#path'); }
   if(!U.learned[c.id]) { toast('📖 先讀完課文再測驗喔'); return go('#lesson/'+id); }
-  startQuiz({ key:'c:'+c.id, src:c.qs, pick:QUIZ_N, idPrefix:`q:${c.id}:`, mode:'scored', hearts:3,
+  startQuiz({ key:'c:'+c.id, src:c.qs, pick:QUIZ_N, xp:XP_LV[c.level]||15, idPrefix:`q:${c.id}:`, mode:'scored', hearts:3,
     title:`${c.icon} ${c.kind==='main'?`第 ${c.idx+1} 關・`:''}${c.title}`, onFinish:q=>finishCourse(c,q) });
 }
 function startQuiz(o){
@@ -673,7 +678,7 @@ function qDone(ok, extra=''){
   if(ok){
     Q.correct++; combo++;
     let head = '✅ 答對了！';
-    if(Q.mode!=='practice'){ const d = awardXP(Q.idPrefix+si, 15); /* 每題固定 15 XP，只領一次 */ head += d ? ` +${d} XP` : '（這題已領過 XP）'; }
+    if(Q.mode!=='practice'){ const d = awardXP(Q.idPrefix+si, Q.xp||15); /* 每題 XP 依課程等級，只領一次 */ head += d ? ` +${d} XP` : '（這題已領過 XP）'; }
     if(combo>=2) head += `　🔥 連對 ${combo} 題`;
     $('feedback').innerHTML = `<div class="explain ok"><b>${head}</b><br>${q.ex}</div>`;
     $('xpchip')?.classList.add('pop');
@@ -717,7 +722,7 @@ function seeded(str){ let h=1779033703; for(const c of str) h=Math.imul(h^c.char
 function dailyPool(){   // 只從已解鎖的範圍出題
   const v3open = unlocked(course('v1'));
   const cs = allCourses().filter(c=>c.kind==='main' ? unlocked(c) : v3open);
-  return [...cs.flatMap(c=>c.qs), ...DEBUG.filter(b=>!b.pts && (b.topic==='Java' || v3open)).map(b=>({t:'mc', q:b.q, code:b.code, opts:b.opts, a:b.a, ex:b.ex}))];
+  return [...cs.flatMap(c=>c.qs), ...DEBUG.filter(b=>b.topic==='Java' || v3open).map(b=>({t:'mc', q:b.q, code:b.code, opts:b.opts, a:b.a, ex:b.ex}))];
 }
 function dailyQs(d){
   const pool = dailyPool(), rnd = seeded('frc-daily-'+d+'-'+pool.length), picked = new Set();
@@ -753,36 +758,76 @@ function dailyFinish(d, mode, q){
   location.replace('#daily');
 }
 
-/* ======================== 程式實作 ======================== */
+/* ======================== 難度與 XP ========================
+   每升一級 XP 加倍（等比）。以前用舊分數解過的題目，重新通過可以補差額。 */
+const DIFF = {easy:'簡單', medium:'中等', hard:'困難', expert:'專家'};
+const XP_CODE = {easy:25, medium:50, hard:100, expert:200};   // 程式實作
+const XP_BUG  = {easy:15, medium:30, hard:60, expert:120};    // 除錯挑戰
+const XP_LV   = {'入門':15, '進階':30, '高階':60};            // 延伸課程測驗，每題
+
+/* ======================== 程式實作 ========================
+   學生的 Java 由 java-vm.js 編譯、java-lib.js 執行，用測試案例評分，不比對寫法。 */
 let EX = null;
 function vPractice(id){
   const ex = CODE_EX.find(e=>e.id===id) || CODE_EX.find(e=>!U.code[e.id]) || CODE_EX[0];
   examStop();
   EX = ex;
   const cats = [...new Set(CODE_EX.map(e=>e.cat))];
-  const diffName = {easy:'簡單',medium:'中等',hard:'困難'};
-  setView(header('💻 程式實作', `在編輯器中親手寫程式，按「執行檢查」自動檢查程式結構（已完成 <span data-cnt="code">${Object.keys(U.code).length}</span> / ${CODE_EX.length}）`) + `
+  const hasMain = /static\s+void\s+main/.test(ex.starter);
+  setView(header('💻 程式實作', `寫好按「執行測試」，網站會編譯並實際執行你的程式，用測試案例評分（已完成 <span data-cnt="code">${Object.keys(U.code).length}</span> / ${CODE_EX.length}）`) + `
    <div class="ide fade"><div class="card exlist">${cats.map(cat=>`<div class="grp">${cat}</div>`+CODE_EX.filter(e=>e.cat===cat).map(e=>
-      `<button class="${e.id===ex.id?'on':''}" onclick="go('#practice/${e.id}')"><span class="ck ${U.code[e.id]?'ok':''}">${U.code[e.id]?'✓':''}</span><span style="flex:1">${e.time?'🎯 ':''}${e.title}</span><span class="tag ${e.diff}">${diffName[e.diff]}</span></button>`).join('')).join('')}</div>
+      `<button class="${e.id===ex.id?'on':''}" onclick="go('#practice/${e.id}')"><span class="ck ${U.code[e.id]?'ok':''}">${U.code[e.id]?'✓':''}</span><span style="flex:1">${e.title}</span><span class="tag ${e.diff}">${DIFF[e.diff]}</span></button>`).join('')).join('')}</div>
     <div class="card" style="min-width:0">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="tag">${ex.cat}</span><span class="tag ${ex.diff}">${diffName[ex.diff]}</span>${ex.time?`<span class="tag exam">🎯 術科・限時 ${ex.time} 分・配分 ${ex.pts} 分</span>`:''}${U.code[ex.id]?'<span class="tag easy">✓ 已完成</span>':''}<span class="muted" style="margin-left:auto;font-size:13px">完成可得 ${xpFor(ex)} XP${U.peek[ex.id]&&!U.code[ex.id]?'（已看答案，減半）':''}</span></div>
-      <h2 style="margin:10px 0 6px">${ex.title}</h2><div style="line-height:1.75;color:#d3d9e6">${ex.task}</div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="tag">${ex.cat}</span><span class="tag ${ex.diff}">${DIFF[ex.diff]}</span>${ex.time?`<span class="tag">⏱ 可限時挑戰 ${ex.time} 分鐘</span>`:''}${U.code[ex.id]?'<span class="tag easy">✓ 已完成</span>':''}<span class="muted" id="xpNote" style="margin-left:auto;font-size:13px">${xpNote(ex)}</span></div>
+      <h2 style="margin:10px 0 6px">${ex.title}</h2><div style="line-height:1.75;color:#d3d9e6">${ex.task}</div>${givenHTML(ex)}
       ${ex.time?`<div class="exam-bar" id="examBar">${examIdleHTML(ex)}</div>`:''}
       <div class="editor"><div class="gut" id="gut">1</div><div class="wrap"><pre id="hl"></pre><textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div></div>
-      <div class="toolbar"><button class="btn good" onclick="runChecks()">▶ 執行檢查</button><button class="btn ghost" id="btnHint" onclick="exHint()">💡 提示</button>
+      <div class="toolbar"><button class="btn good" onclick="runChecks()">✅ 執行測試</button>${hasMain?'<button class="btn" onclick="runMain()">▶ 執行程式</button>':''}<button class="btn ghost" id="btnHint" onclick="exHint()">💡 提示</button>
         <button class="btn ghost" id="btnAns" onclick="exAnswer()">👁 看答案</button><div class="grow"></div><button class="btn ghost" onclick="exReset()">↺ 重設</button></div>
-      <div class="muted" style="font-size:12.5px;margin-top:8px">Ctrl + Enter 執行檢查・Tab 縮排・Esc 跳出編輯器・會自動儲存草稿。※ 檢查的是程式結構（含括號、亂碼檢查），不會真的編譯執行。</div>
+      <div class="muted" style="font-size:12.5px;margin-top:8px">Ctrl + Enter 執行測試・Tab 縮排・Esc 跳出編輯器・會自動儲存草稿。程式在你的瀏覽器裡編譯執行，馬達和感測器是模擬的；能通過測試，上真的機器人前還是要照安全流程檢查。</div>
       <div id="exOut" style="margin-top:12px"></div>
       ${(()=>{ const i=CODE_EX.indexOf(ex), nx=CODE_EX[i+1]; return nx?`<div class="actions"><button class="btn ghost sm" onclick="go('#practice/${nx.id}')">下一題：${nx.title} →</button></div>`:''; })()}
     </div></div>`);
   const ed=$('ed');
-  ed.value = U.drafts[ex.id] ?? ex.starter;
+  ed.value = U.drafts[dkey(ex)] ?? ex.starter;
   edSync();
-  ed.addEventListener('input', ()=>{ edSync(); U.drafts[ex.id]=ed.value; clearTimeout(ed._t); ed._t=setTimeout(persist,600); });
+  ed.addEventListener('input', ()=>{ edSync(); U.drafts[dkey(ex)]=ed.value; clearTimeout(ed._t); ed._t=setTimeout(persist,600); });
   ed.addEventListener('scroll', ()=>{ $('hl').scrollTop=ed.scrollTop; $('hl').scrollLeft=ed.scrollLeft; $('gut').scrollTop=ed.scrollTop; });
   ed.addEventListener('keydown', edKey);
 }
-const xpFor = ex => { const b={easy:25,medium:35,hard:50}[ex.diff]; return U.peek[ex.id]&&!U.code[ex.id] ? Math.floor(b/2) : b; };
+const dkey = ex => ex.id+(ex.ver?':v'+ex.ver:'');   // 初始程式改版過的題目，不沿用舊草稿
+const xpFor = ex => U.peek[ex.id] ? Math.floor(XP_CODE[ex.diff]/2) : XP_CODE[ex.diff];
+function xpNote(ex){
+  const full = xpFor(ex), got = (U.awarded||{})['code:'+ex.id] || 0, half = U.peek[ex.id] ? '（看過答案，減半）' : '';
+  if(!U.code[ex.id]) return `完成可得 ${full} XP${half}`;
+  return got<full ? `XP 已調高，重新通過可補 +${full-got} XP` : `已拿到 ${got} XP`;
+}
+/* 題庫裡把提供的程式壓成一行，顯示時排成一般的 Java 格式 */
+function prettyJava(src){
+  if(!src.split('\n').some(l=>l.length>80)) return src;
+  const out = [], st = []; let cur = '', str = '';
+  const nl = () => { if(cur.trim()) out.push('  '.repeat(Math.max(0, lv))+cur.trim()); cur = ''; lv = st.filter(c=>c==='{').length; };
+  let lv = 0;
+  for(let i=0;i<src.length;i++){
+    const c = src[i];
+    if(str){ cur += c; if(c==='\\') cur += src[++i]; else if(c===str) str = ''; continue; }
+    if(c==='/' && src[i+1]==='/'){ const e = src.indexOf('\n', i), j = e<0 ? src.length : e; cur += src.slice(i, j); nl(); i = j; continue; }
+    if(c==='"' || c==="'"){ str = c; cur += c; continue; }
+    if(c==='\n'){ if(st[st.length-1]!=='(') nl(); else cur += ' '; continue; }
+    cur += c;
+    if(c==='(') st.push('(');
+    else if(c===')') st.pop();
+    else if(c==='{'){ st.push('{'); nl(); }
+    else if(c===';' && st[st.length-1]!=='(') nl();
+    else if(c==='}'){ cur = cur.slice(0,-1); nl(); st.pop(); lv = st.filter(x=>x==='{').length; cur = '}'; if(!/^\s*([);,]|else|while)/.test(src.slice(i+1))) nl(); }
+  }
+  nl(); return out.join('\n').replace(/\n(?=(class|enum|interface|record) )/g, '\n\n');
+}
+/* 題目已經寫好、學生看得到但不用自己寫的程式 */
+function givenHTML(ex){
+  const w = ex.wrap ? ex.wrap.replace('/*CODE*/','  // ↓ 你寫的程式會放在這裡\n') : '', t = [w, ex.ctx].filter(Boolean).join('\n\n');
+  return t ? `<details class="given"><summary>📎 題目提供的程式（點開看可以用哪些東西）</summary>${codeBlock(prettyJava(t))}</details>` : '';
+}
 function edSync(){
   const ed=$('ed'); $('hl').innerHTML = highlight(ed.value)+'\n';
   $('gut').textContent = ed.value.split('\n').map((_,i)=>i+1).join('\n');
@@ -807,91 +852,57 @@ function edKey(e){
     if(/^\s{4,}$/.test(line)){ e.preventDefault(); edInsert(ed, line.slice(4)+'}', lineStart, en); }
   }
 }
-const stripComments = s => scanCode(s).soft;
-/* ---- 程式檢查器 ----
-   1. 先挖掉註解，字串內容另外遮住：plain 把字串內容全換成 _；soft 只遮掉字串裡的符號（保留文字）。
-      檢查規則本身有寫到 " 的（例如要求 .named("Shoot")）用 soft，其他一律用 plain，
-      所以把關鍵字藏在字串或註解裡都不算數。
-   2. 括號要成對。3. 看不懂的行太多（亂打字）直接不通過。 */
-function scanCode(src){
-  let plain='', soft='', i=0; const n=src.length;
-  while(i<n){
-    const c=src[i], d=src[i+1];
-    if(c==='/' && d==='/'){ while(i<n && src[i]!=='\n') i++; continue; }
-    if(c==='/' && d==='*'){ const e=src.indexOf('*/', i+2), end = e<0 ? n : e+2, nl = src.slice(i,end).replace(/[^\n]/g,''); plain+=nl+' '; soft+=nl+' '; i=end; continue; }
-    if(c==='"' || c==="'"){
-      let j=i+1, body='';
-      while(j<n && src[j]!==c && src[j]!=='\n'){ if(src[j]==='\\' && j+1<n){ body+=src[j]+src[j+1]; j+=2; } else body+=src[j++]; }
-      const close = src[j]===c ? c : '';
-      plain += c + body.replace(/./g,'_') + close;
-      soft  += c + body.replace(/[;=(){}\[\].,+\-*\/<>!&|:?%]/g,'_') + close;
-      i = close ? j+1 : j; continue;
-    }
-    plain+=c; soft+=c; i++;
-  }
-  return {plain, soft};
+/* ---- 編譯與測試結果 ---- */
+function judge(ex, code, opt){   // 虛擬機本身出問題時回報 crash，不能讓頁面壞掉
+  try{ return JavaVM.check(ex, code, opt); }
+  catch(e){ console.error(e); return { errors:[], warnings:[], tests:[], ok:false, crash:true }; }
 }
-const JAVA_WORDS = new Set('int double boolean long float char byte short var void final static public private protected return new else throw throws case extends implements import package class interface enum record abstract synchronized default instanceof do try catch finally if for while switch break continue super this assert transient volatile native sealed permits non yield'.split(' '));
-function codeIssues(plain){
-  const issues = [], st = [], pair = {')':'(', ']':'[', '}':'{'};
-  let bad = false;
-  for(const ch of plain){
-    if(ch==='(' || ch==='[' || ch==='{') st.push(ch);
-    else if(pair[ch] && st.pop()!==pair[ch]){ bad = true; break; }
-  }
-  if(bad || st.length) issues.push('括號沒有成對（小括號、中括號或大括號少了或多了），這樣的程式無法編譯');
-  const lines = plain.split('\n').map(l=>l.trim()).filter(Boolean);
-  const okEnd = l => /[;{}(,=+\-*\/&|?:<>]$/.test(l) || /\)$/.test(l) && /^(if|else|for|while|switch|catch|do|@)/.test(l)
-    || /^[{}().+\-*\/&|?:]/.test(l) || /^@\w+(\(.*\))?$/.test(l) || /^(else|do|try|finally)$/.test(l) || /->\s*\{?$/.test(l) || /^(case|default)\b.*:$/.test(l);
-  const weird = l => {
-    if(/[^\x00-\x7f]/.test(l)) return true;                       // 字串和註解外出現中文或全形符號
-    const toks = l.match(/[A-Za-z_]\w*|\S/g) || [];
-    for(let k=0;k+1<toks.length;k++){                              // 兩個小寫開頭的識別字連在一起（例如 asdf qwer）
-      const a=toks[k], b=toks[k+1];
-      if(/^[a-z_]\w*$/.test(a) && /^[A-Za-z_]\w*$/.test(b) && !JAVA_WORDS.has(a) && !JAVA_WORDS.has(b)) return true;
-    }
-    return false;
-  };
-  const weirdLines = lines.filter(weird), badLines = lines.filter(l=>!okEnd(l) || weird(l));
-  if(weirdLines.length || badLines.length>=2 || (badLines.length && badLines.length/lines.length>=0.25))
-    issues.push(`有 ${badLines.length} 行看不懂的程式碼（例如「${(weirdLines[0]||badLines[0]).slice(0,24)}」），請確認沒有亂打字、少了分號或用到全形符號`);
-  return issues;
+const errHTML = errs => `<div class="checks">${errs.map(e=>`<div class="no">🧱 <span><b>第 ${e.line} 行</b>${e.far?'附近':''}　${esc(e.msg)}</span></div>`).join('')}</div>`;
+const warnHTML = ws => ws && ws.length ? `<div class="tip">${ws.map(w=>`⚠️ 第 ${w.line} 行：${esc(w.msg)}`).join('<br>')}</div>` : '';
+function testsHTML(r){
+  let h = 0;
+  return `<div class="checks">${r.tests.map(t=>{
+    const name = t.hide && !t.ok ? `隱藏測試 ${++h}：${t.name}` : t.name;
+    const tr = !t.ok && t.trace && t.trace.length ? `<div class="trace">模擬紀錄　${t.trace.map(esc).join('<br>　　　　　')}</div>` : '';
+    return `<div class="${t.ok?'ok':'no'}">${t.ok?'✅':'❌'} <span><b>${esc(name)}</b>${t.ok?'':`<div class="why">${esc(t.msg||'沒有通過')}</div>${tr}`}</span></div>`; }).join('')}</div>`;
 }
-function gradeCode(ex, src){
-  const {plain, soft} = scanCode(src);
-  const issues = codeIssues(plain);
-  const pick = re => re.source.includes('"') ? soft : plain;
-  const hit = ex.checks.map(c=>c.re.test(pick(c.re)));
-  const forbid = (ex.forbid||[]).filter(f=>f.fn ? f.fn(plain, soft) : f.re.test(pick(f.re)));
-  return { hit, res: hit.map(h=>h && !issues.length), forbid, issues };
+function resultHTML(r){
+  if(r.crash) return '<div class="explain no"><b>🛠 虛擬機遇到沒處理過的寫法</b><br>這不一定是你的錯。換個寫法試試，並把程式碼傳給程式組長回報。</div>';
+  if(r.errors.length) return `<div class="explain no"><b>🧱 編譯失敗，${r.errors.length} 個錯誤</b><br>先修第一個，後面的錯誤常常是它引起的。</div>${errHTML(r.errors)}`;
+  const n = r.tests.filter(t=>t.ok).length;
+  return `<div class="explain ${r.ok?'ok':'no'}"><b>${r.ok?'🎉 全部通過！':`通過 ${n} / ${r.tests.length} 個測試`}</b></div>${warnHTML(r.warnings)}${testsHTML(r)}`;
+}
+function runMain(){
+  if(EXAM){ $('exOut').innerHTML = '<div class="tip">⏱ 限時挑戰中不能執行，按「交卷」或時間到才會計分。</div>'; return; }
+  $('exOut').innerHTML = execHTML($('ed').value, EX);
+}
+function execHTML(code, ex){
+  let r; try{ r = JavaVM.exec(code, ex||{}); }catch(e){ console.error(e); return resultHTML({crash:true}); }
+  if(r.errors.length) return resultHTML({ errors:r.errors });
+  if(r.noMain) return '<div class="tip">找不到 <code>public static void main(String[] args)</code>，沒有可以執行的起點。</div>';
+  return `${warnHTML(r.warnings)}<div class="muted" style="font-size:13px;margin-top:10px">執行結果</div><pre class="code runout">${r.out?esc(r.out):'<span class="muted">（沒有印出任何東西）</span>'}${r.err?`\n<span class="rerr">💥 ${esc(r.err)}</span>`:''}</pre>`;
 }
 function runChecks(fromExam){
-  if(EXAM && !fromExam){ $('exOut').innerHTML = '<div class="tip">⏱ 術科作答中不顯示檢查結果，按「交卷」或時間到才會計分。</div>'; return; }
-  const ex=EX, code = $('ed').value, g = gradeCode(ex, code);
-  const res = ex.checks.map((c,k)=>({ok:g.hit[k], msg:c.msg}));
-  const bad = [...g.issues.map(m=>({ok:false, msg:'🧱 '+m})), ...g.forbid.map(f=>({ok:false, msg:'🚫 '+f.msg}))];
-  const all = [...bad, ...res], pass = all.every(r=>r.ok);
-  let html = `<div class="checks">${all.map(r=>`<div class="${r.ok?'ok':'no'}">${r.ok?'✅':'❌'} <span>${r.ok?'<b>符合</b>　':''}${esc(r.ok?r.msg.replace(/^找不到\s*/,'需要 '):r.msg)}</span></div>`).join('')}</div>`;
-  if(pass){
-    const first = !U.code[ex.id];
-    if(first) U.code[ex.id]=true;
+  if(EXAM && !fromExam){ $('exOut').innerHTML = '<div class="tip">⏱ 限時挑戰中不顯示測試結果，按「交卷」或時間到才會計分。</div>'; return; }
+  const ex=EX, code = $('ed').value, r = judge(ex, code);
+  if(r.ok){
+    U.code[ex.id]=true;
     const gx = awardXP('code:'+ex.id, xpFor(ex)); persist();
-    html = `<div class="explain ok"><b>🎉 全部通過！${gx?` +${gx} XP`:''}</b> 程式結構正確。</div>` + html;
-    toast('✅ 檢查通過！');
+    toast(`✅ 全部通過！${gx?` +${gx} XP`:''}`);
     const ck = document.querySelector('.exlist .on .ck'); if(ck){ ck.classList.add('ok'); ck.textContent='✓'; }
+    const nt = $('xpNote'); if(nt) nt.textContent = xpNote(ex);
   }
-  if(ex.pts && fromExam!==true) html += `<div class="tip" style="margin-top:10px">🎯 若現在交卷，術科得分 <b>${fmtPts(examScore(ex, code))}</b> / ${ex.pts} 分</div>`;
-  if(!pass && bad.length && res.some(r=>r.ok)) html += `<div class="muted" style="font-size:13px;margin-top:8px">※ 上面打勾的項目寫法有出現，但程式有 🧱 / 🚫 的問題時整題不算通過。</div>`;
-  $('exOut').innerHTML = html;
+  $('exOut').innerHTML = resultHTML(r);
+  return r;
 }
 
-/* ---- 術科模式：倒數計時與配分 ---- */
+/* ---- 限時挑戰：倒數計時，依通過的測試數計分 ---- */
 let EXAM = null;
 const fmtPts = n => Number.isInteger(n) ? n : n.toFixed(1);
-const examScore = (ex, code) => { const g = gradeCode(ex, code); return g.forbid.length ? 0 : ex.checks.reduce((s,c,k)=>s+(g.res[k]?(c.p ?? ex.pts/ex.checks.length):0), 0); };
+const examScore = (ex, r) => r.tests.length ? Math.round(10*ex.pts*r.tests.filter(t=>t.ok).length/r.tests.length)/10 : 0;
 function examIdleHTML(ex){
   const best = U.exam?.[ex.id];
-  return `<div class="exam-info">⏱ <b>術科模式</b>：從初始程式碼重新作答，倒數 ${ex.time} 分鐘；作答中不能看提示、答案或檢查結果，時間到自動交卷計分。${best!=null?`<br><span class="muted">最佳成績 ${fmtPts(best)} / ${ex.pts} 分</span>`:''}</div><button class="btn sm" onclick="examStart()">⏱ 開始計時</button>`;
+  return `<div class="exam-info">⏱ <b>限時挑戰</b>：從初始程式碼重新作答，倒數 ${ex.time} 分鐘；作答中不能看提示、答案或測試結果，時間到自動交卷。${best!=null?`<br><span class="muted">最佳成績 ${fmtPts(best)} / ${ex.pts} 分</span>`:''}</div><button class="btn sm" onclick="examStart()">⏱ 開始計時</button>`;
 }
 async function examStart(){
   const ex = EX; if(!ex?.time) return;
@@ -920,12 +931,11 @@ function examFinish(timeUp){
   examStop();
   const ed = $('ed'); ed.readOnly = true;
   $('btnHint').disabled = false; $('btnAns').disabled = false;
-  runChecks(true);
-  const sc = examScore(ex, ed.value), prev = U.exam[ex.id];
+  const sc = examScore(ex, runChecks(true)), prev = U.exam[ex.id];
   const better = prev==null || sc>prev;
   if(better){ U.exam[ex.id] = sc; persist(); }
-  $('exOut').insertAdjacentHTML('afterbegin', `<div class="explain ${sc===ex.pts?'ok':'no'}"><b>${timeUp?'⏰ 時間到！':'✋ 已交卷'}　術科得分 ${fmtPts(sc)} / ${ex.pts} 分</b><br>用時 ${Math.floor(used/60)} 分 ${used%60} 秒${better&&prev!=null?'・🏅 新的最佳成績！':''}</div>`);
-  $('examBar').innerHTML = `<div class="exam-info">考完了，編輯器已鎖定。可以看下面哪幾項沒拿到分，或按「看答案」對照。</div><button class="btn sm" onclick="examStart()">↻ 再考一次</button>`;
+  $('exOut').insertAdjacentHTML('afterbegin', `<div class="explain ${sc===ex.pts?'ok':'no'}"><b>${timeUp?'⏰ 時間到！':'✋ 已交卷'}　得分 ${fmtPts(sc)} / ${ex.pts} 分</b><br>用時 ${Math.floor(used/60)} 分 ${used%60} 秒${better&&prev!=null?'・🏅 新的最佳成績！':''}</div>`);
+  $('examBar').innerHTML = `<div class="exam-info">時間結束，編輯器已鎖定。可以看下面哪幾個測試沒過，或按「看答案」對照。</div><button class="btn sm" onclick="examStart()">↻ 再挑戰一次</button>`;
 }
 function exHint(){ $('exOut').innerHTML = `<div class="tip">💡 ${EX.hint}</div>`; }
 async function exAnswer(){
@@ -940,11 +950,11 @@ async function exReset(){ if(!await ask('把程式碼恢復成一開始的樣子
 let dbgFilter = {diff:'all', topic:'all'};
 function vDebug(){
   const list = DEBUG.filter(b=>(dbgFilter.diff==='all'||b.diff===dbgFilter.diff)&&(dbgFilter.topic==='all'||b.topic===dbgFilter.topic));
-  const diffName = {all:'全部',easy:'簡單',medium:'中等',hard:'困難'};
-  setView(header('🐞 除錯挑戰', `在 bug 跑到機器人上之前抓到它！已解出 <span data-cnt="debug">${Object.keys(U.debug).length}</span> / ${DEBUG.length}（第一次就答對 +15 XP）`) + `
+  const diffName = {all:'全部', ...DIFF};
+  setView(header('🐞 除錯挑戰', `在 bug 跑到機器人上之前抓到它！已解出 <span data-cnt="debug">${Object.keys(U.debug).length}</span> / ${DEBUG.length}（第一次就答對，依難度得 15／30／60／120 XP）`) + `
    <div class="filters"><div class="tabs">${Object.keys(diffName).map(k=>`<button class="${dbgFilter.diff===k?'on':''}" onclick="dbgFilter.diff='${k}';vDebug()">${diffName[k]}</button>`).join('')}</div>
      <div class="tabs">${['all','Java','v3','延伸'].map(k=>`<button class="${dbgFilter.topic===k?'on':''}" onclick="dbgFilter.topic='${k}';vDebug()">${k==='all'?'全部主題':k}</button>`).join('')}</div></div>
-   ${list.map(b=>`<div class="card bug fade" id="bug-${b.id}"><div class="head"><span class="tag ${b.diff}">${diffName[b.diff]}</span><span class="tag ${b.topic==='Java'?'java':b.topic==='v3'?'v3':''}">${b.topic}</span>${b.pts?`<span class="tag exam">🎯 術科・配分 ${b.pts} 分</span>`:''}
+   ${list.map(b=>`<div class="card bug fade" id="bug-${b.id}"><div class="head"><span class="tag ${b.diff}">${diffName[b.diff]}</span><span class="tag ${b.topic==='Java'?'java':b.topic==='v3'?'v3':''}">${b.topic}</span>
       <h3>#${DEBUG.indexOf(b)+1}　${b.q}</h3>${U.debug[b.id]?'<span class="tag easy">✓ 已解出</span>':U.dbgSeen?.[b.id]?'<span class="tag">看過解答</span>':''}</div>${codeBlock(b.code)}
       <div class="opts">${bugOpts(b)}</div><div class="fb"></div></div>`).join('') || '<div class="empty">這個篩選條件下沒有題目</div>'}`);
 }
@@ -956,9 +966,9 @@ function ansBug(id, k){
   U.dbgSeen = U.dbgSeen || {};
   let head;
   if(ok){
-    if(U.debug[id]) head = '✅ 抓到了！（之前已解出）';
+    if(U.debug[id]){ const k='debug:'+id; U.awarded = U.awarded||{}; if(!U.awarded[k]) U.awarded[k]=15; const g = awardXP(k, XP_BUG[b.diff]); head = `✅ 抓到了！（之前已解出${g?`，XP 調高補 +${g}`:''}）`; }
     else if(U.dbgSeen[id]) head = '✅ 抓到了！不過已看過解答，本題不計 XP';
-    else { U.debug[id]=true; const g = awardXP('debug:'+id, 15); head = `✅ 抓到了！${g?` +${g} XP`:''}`; }
+    else { U.debug[id]=true; const g = awardXP('debug:'+id, XP_BUG[b.diff]); head = `✅ 抓到了！${g?` +${g} XP`:''}`; }
   } else { if(!U.debug[id]) U.dbgSeen[id] = true; head = '❌ 不是這個（已公布解答，之後再答對不計 XP）'; }
   persist(); checkAch();
   el.querySelector('.fb').innerHTML = `<div class="explain ${ok?'ok':'no'}"><b>${head}</b><br>${b.ex}</div>${ok?'':`<div class="actions"><button class="btn ghost sm" onclick="retryBug('${id}')">再試一次</button></div>`}`;
@@ -1060,7 +1070,8 @@ function googleCard(){
       <select class="field" id="impSel" style="margin-top:8px">${legacy.map(([k,u])=>`<option value="${esc(k)}">${esc(u.name)}（${u.xp||0} XP）</option>`).join('')}</select>
       <input class="field" id="impPw" type="password" placeholder="舊帳號的密碼" style="margin-top:8px">
       <button class="btn sm" style="margin-top:10px" onclick="importLegacy()">合併到 Google 帳號</button><span id="impMsg" class="muted" style="margin-left:10px;font-size:13px"></span>`
-      : '<p class="muted" style="font-size:13px">這台電腦沒有舊的本機帳號需要搬移。</p>'}</div>`;
+      : '<p class="muted" style="font-size:13px">這台電腦沒有舊的本機帳號需要搬移。</p>'}
+    <p class="muted" style="font-size:13px;margin-top:12px">以前在舊網址（github.io）學過？<a href="${MIGRATE_URL}" style="color:var(--accent)">把舊網址的進度搬過來</a></p></div>`;
 }
 async function changePw(){
   const u = db.users[U.name.toLowerCase()], o=$('pOld').value, n=$('pNew').value, m=$('pMsg');
@@ -1110,5 +1121,57 @@ function boot(){
   else showAuth(Object.keys(db.users).length ? 'login' : 'register');
   teamInit();
 }
+/* ======================== 從舊網址搬移進度 ========================
+   舊網址 ouseric0990318.github.io 的進度存在那個網域的瀏覽器裡，新網址讀不到。
+   搬家頁（MIGRATE_URL）和舊網站同網域，讀出進度後用 #migrate=… 帶過來（# 後面不會送到任何伺服器）。 */
+const MIGRATE_URL = 'https://ouseric0990318.github.io/frc-migrate/';
+function b64urlBytes(s){ s = s.replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='='; const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; }
+async function unpackMigrate(t){
+  const kind = t.slice(0,2), bytes = b64urlBytes(t.slice(2));
+  let text;
+  if(kind==='z.'){ if(!window.DecompressionStream) throw new Error('這個瀏覽器太舊，請改用 Chrome 或 Edge');
+    text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
+  else if(kind==='j.') text = new TextDecoder().decode(bytes);
+  else throw new Error('格式不對');
+  if(text.length > 5e6) throw new Error('資料太大');
+  return JSON.parse(text);
+}
+function cleanProfile(p){
+  if(!p || typeof p!=='object' || typeof p.name!=='string') return null;
+  p = JSON.parse(JSON.stringify(p));
+  delete p.gToken; delete p.isAdmin; delete p.isOwner; p.mock = null;   // 權限和登入憑證不搬，要重新登入
+  return fixProfile(p);
+}
+function mergeMax(a, b){   // 同一個帳號在兩邊都有進度：每一項取較多的，重複搬也不會加倍
+  a = fixProfile(a); b = fixProfile(b);
+  a.xp = Math.max(a.xp||0, b.xp||0);
+  for(const f of ['xpLog','stars','awarded']) for(const k in (b[f]||{})) a[f][k] = Math.max(a[f][k]||0, b[f][k]||0);
+  for(const f of ['learned','code','peek','drafts','debug','exam','dbgSeen']) a[f] = Object.assign({}, b[f]||{}, a[f]||{});
+  const da = a.daily, d2 = b.daily||{};
+  if((d2.last||'') > (da.last||'')){ da.last = d2.last; da.streak = d2.streak||0; } else if(d2.last && d2.last===da.last) da.streak = Math.max(da.streak||0, d2.streak||0);
+  da.best = Math.max(da.best||0, d2.best||0); da.days = Object.assign({}, d2.days||{}, da.days||{});
+  a.ach = [...new Set([...(a.ach||[]), ...(b.ach||[])])];
+  const seen = new Set(); a.mockHist = [...(a.mockHist||[]), ...(b.mockHist||[])].filter(h=>h && !seen.has(h.at) && seen.add(h.at)).sort((x,y)=>y.at-x.at).slice(0,20);
+  a.created = Math.min(a.created||Date.now(), b.created||Date.now());
+  a.realName = a.realName || b.realName || '';
+  return a;
+}
+async function importMigrate(){
+  const t = location.hash.slice('#migrate='.length);
+  history.replaceState(null, '', location.pathname + location.search);   // 先把一長串資料從網址拿掉
+  let data;
+  try { data = await unpackMigrate(t); } catch(e){ console.warn('migrate', e); toast('❌ 搬移失敗：資料不完整，請回到搬家頁再試一次（網址要完整複製）', 6000); return; }
+  const list = Object.entries(data.users||{}).map(([k,p])=>[k, cleanProfile(p)]).filter(([,p])=>p);
+  const guest = data.guest ? cleanProfile(data.guest) : null;
+  if(!list.length && !guest) return toast('舊網址沒有可以搬的進度');
+  const names = list.map(([,p])=>p.name).concat(guest ? ['訪客'] : []);
+  if(!await ask(`要把舊網址的學習進度搬到這裡嗎？\n${names.join('、')}\n\n同一個帳號兩邊都有進度時，每一項取較多的。`, {ok:'搬過來'})) return;
+  for(const [k,p] of list) db.users[k] = db.users[k] ? mergeMax(db.users[k], p) : p;
+  if(guest) db.guest = db.guest ? mergeMax(db.guest, guest) : guest;
+  saveDB();
+  if(U){ const k = isGuest ? null : ukey(U); U = fixProfile(isGuest ? db.guest : db.users[k]); persist(); route(); }
+  toast(`✅ 已搬好 ${names.length} 筆進度${U ? '' : '，用原本的帳號登入就看得到'}`, 4000);
+}
 // 等 exam.js、admin.js 都載入後才啟動，否則重新整理時直接開到考試等頁面會出錯
-if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+function start(){ boot(); if(location.hash.startsWith('#migrate=')) importMigrate(); }
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

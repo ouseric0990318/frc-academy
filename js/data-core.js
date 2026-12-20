@@ -491,7 +491,8 @@ public Command raise() {
   tip:'v3 的寫法讀起來就像一般的程式，複雜的流程（先做 A、等 1 秒、再做 B）也不用拆成狀態機。'},
 
  {title:'寫一個 Mechanism', body:`
-  <p>建立一個類別，<code>extends Mechanism</code>，把硬體和讀取感測器的方法放進去：</p>`,
+  <p>建立一個類別，<code>extends Mechanism</code>，把硬體和讀取感測器的方法放進去：</p>
+  <p class="muted">版本差異：WPILib 2027 從 alpha-7 起（包含 beta）<code>Mechanism</code> 是<b>介面</b>，要寫 <code>implements Mechanism</code>；更早的版本是類別，寫 <code>extends Mechanism</code>。其他用法相同。安裝後編譯器說 <code>no interface expected here</code>，就改成 implements。這個網站兩種寫法都接受。</p>`,
   code:`public class Intake extends Mechanism {
   private final SparkMax motor = new SparkMax(5, MotorType.kBrushless);
   private final DigitalInput sensor = new DigitalInput(0);
