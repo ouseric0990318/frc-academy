@@ -11,34 +11,34 @@ const PAPERS = {
   s1: { id:'s1', name:'第一階段', sub:'Java 基礎・除錯判讀', min:35, rate:0.25, lock:true, maxLeave:3,
     parts: { A:'Java 基礎', C:'除錯判讀' },
     items: [
-      {no:'A1', ex:'x-clock', d:[[6,'分鐘或秒數計算錯誤'],[6,'秒數不到兩位時沒有補零']]},
-      {no:'A2', ex:'x-rank', d:[[4,'隊長區判斷錯誤'],[4,'候選區或觀察區判斷錯誤'],[4,'分界名次（8、9、24、25）判斷錯誤'],[4,'未處理無效名次']]},
-      {no:'A3', ex:'x-streak', d:[[6,'連勝計算錯誤，輸了沒有重新數'],[6,'漏掉最後面的連勝，或全勝時錯誤'],[4,'沒有贏過或沒有比賽時錯誤']]},
-      {no:'A4', ex:'x-valid', d:[[6,'未正確忽略負數讀數'],[6,'平均用整數除法，沒有小數'],[4,'沒有有效讀數時未回傳 -1.0']]},
-      {no:'A5', ex:'x-hopper', d:[[4,'建構子或 getCount() 錯誤'],[4,'add() 的回傳值錯誤，或滿了還能加'],[4,'shoot() 錯誤，或變成負數'],[4,'欄位未宣告成 private，或被共用']]},
-      {no:'C1', bug:'xb-id', d:14, title:'動錯馬達'},
-      {no:'C2', bug:'xb-or', d:10, title:'範圍擋不住'},
+      {no:'A1', ex:'t-var', d:[[6,'變數型別、名稱或數值錯誤'],[6,'未印出，或句子不是用兩個變數組成']]},
+      {no:'A2', ex:'t-battery', d:[[8,'判斷條件錯誤（含 12.0 V 時判成「請更換」）'],[4,'電壓足夠時未回傳 "可用"'],[4,'電壓不足時未回傳 "請更換"']]},
+      {no:'A3', ex:'t-sum', d:[[6,'結果不是 5050，迴圈沒有剛好加到 1～100'],[6,'沒有用 for 迴圈累加，或累加寫法錯誤'],[4,'未在最後印出 sum']]},
+      {no:'A4', ex:'t-scores', d:[[6,'未使用迴圈走訪 scores'],[4,'total 加總錯誤，或沒有印出'],[6,'average 用整數除法導致沒有小數，或結果錯誤']]},
+      {no:'A5', ex:'t-max', d:[[4,'方法名稱、參數或回傳型別不符要求'],[8,'回傳值錯誤'],[4,'main 未呼叫 maxOf']]},
+      {no:'C1', bug:'dt1', d:14, title:'原地打轉'},
+      {no:'C2', bug:'dt2', d:10, title:'按鍵沒反應'},
     ] },
   s2: { id:'s2', name:'第二階段', sub:'Commands v3 實作（可使用 AI）', min:60, rate:0.25, lock:false,
     parts: { B:'Commands v3 實作' },
     items: [
-      {no:'B1', ex:'x-ramp', d:[[6,'沒有每個循環增加 0.02，或重新執行時沒有從頭開始'],[6,'到 0.8 後沒有維持，或超過 0.8'],[4,'取消時馬達不停，或指令名稱錯誤']]},
-      {no:'B2', ex:'x-climb', d:[[6,'extend() 沒有以 0.7 上升'],[6,'碰到頂端開關沒有停止並結束'],[2,'指令名稱錯誤'],[4,'預設指令未設為 hold()'],[6,'方向鍵上未做到按住才動、放開就停']]},
-      {no:'B3', ex:'x-tank', d:[[8,'左右搖桿沒有各自控制一側'],[6,'未將預設指令設為 tank(...)，或數值不會即時更新'],[6,'慢速模式錯誤'],[4,'前後方向相反']]},
-      {no:'B4', ex:'x-unjam', d:[[6,'反轉、正轉的順序或輸出錯誤'],[5,'沒有剛好重複 3 次'],[5,'每段時間錯誤，或使用 Thread.sleep'],[4,'做完或取消時馬達沒有停止'],[2,'指令名稱錯誤']]},
-      {no:'B5', ex:'x-auto', d:[[6,'沒有最多等 2 秒，或吸到後沒有馬上往下做'],[5,'沒有依是否吸到球決定要不要射'],[3,'最後沒有後退到做完，或指令名稱錯誤']]},
+      {no:'B1', ex:'t-stick', d:[[6,'SmartDashboard 名稱不是 "Left Y"，或顯示的不是左搖桿 Y 軸'],[10,'未寫在 robotPeriodic()，數值不會即時更新']]},
+      {no:'B2', ex:'t-kraken', d:[[4,'spin() 未使用 run(coroutine -> ...) 寫成指令'],[8,'馬達未以 0.3 持續轉動，或迴圈內缺少 yield'],[2,'指令未命名為 "Roller Spin"'],[4,'預設指令未設為 idle()，放開 A 後馬達不停'],[6,'A 鍵未用 whileTrue 綁定']]},
+      {no:'B3', ex:'t-arcade', d:[[8,'arcadeDrive 未正確傳入 forward 與 turn 的值'],[6,'未將預設指令設為 drive.arcade(...)'],[6,'前進值缺負號（往前推會後退）'],[4,'轉向使用錯誤的搖桿軸，或方向相反']]},
+      {no:'B4', ex:'t-intake', d:[[4,'Intake 未繼承 Mechanism'],[4,'intakeIn() 未使用 run(coroutine -> ...) 寫成指令'],[6,'滾輪未以 0.6 持續轉動，或迴圈內缺少 yield'],[2,'指令未命名為 "Intake In"'],[3,'預設指令未設為 idle()'],[3,'右肩鍵未用 whileTrue 綁定 intakeIn()']]},
+      {no:'B5', ex:'t-auto2s', d:[[2,'左馬達未設為 0.3'],[2,'右馬達未設為 0.3'],[5,'未用 coroutine.wait 等待 2 秒，或改用 Thread.sleep'],[5,'2 秒後未將左右馬達設為 0']]},
     ] },
 };
 const mkPaper = () => U.mock && PAPERS[U.mock.paper];
 const mkItem = (P, no) => P.items.find(i=>i.no===no);
 const mkEx = it => it.ex ? (EXAM_EX.find(e=>e.id===it.ex) || CODE_EX.find(e=>e.id===it.ex)) : (EXAM_BUG.find(b=>b.id===it.bug) || DEBUG.find(b=>b.id===it.bug));
-/* 換題前的成績單要用當時的題目顯示 */
-const MK_VER = 2;
-const PAPERS_V1 = {
-  s1: [['A1','t-var'],['A2','t-battery'],['A3','t-sum'],['A4','t-scores'],['A5','t-max'],['C1',0,'dt1','原地打轉'],['C2',0,'dt2','按鍵沒反應']],
-  s2: [['B1','t-stick'],['B2','t-kraken'],['B3','t-arcade'],['B4','t-intake'],['B5','t-auto2s']],
+/* 2026-12 曾經換過一次考題（v2，現在是練習題），那時的成績單要用當時的題目顯示 */
+const MK_VER = 3;
+const PAPERS_V2 = {
+  s1: [['A1','x-clock'],['A2','x-rank'],['A3','x-streak'],['A4','x-valid'],['A5','x-hopper'],['C1',0,'xb-id','動錯馬達'],['C2',0,'xb-or','範圍擋不住']],
+  s2: [['B1','x-ramp'],['B2','x-climb'],['B3','x-tank'],['B4','x-unjam'],['B5','x-auto']],
 };
-const mkPaperOf = h => h.v===MK_VER ? PAPERS[h.paper] : { ...PAPERS[h.paper], items:PAPERS_V1[h.paper].map(([no,ex,bug,title])=>ex?{no,ex}:{no,bug,title}) };
+const mkPaperOf = h => h.v!==2 ? PAPERS[h.paper] : { ...PAPERS[h.paper], items:PAPERS_V2[h.paper].map(([no,ex,bug,title])=>ex?{no,ex}:{no,bug,title}) };
 const mkMax = it => it.ex ? it.d.reduce((s,x)=>s+x[0],0) : it.d;
 const mkTitle = it => it.ex ? mkEx(it).title : it.title;
 const mkFull = P => Math.round(100*P.rate);

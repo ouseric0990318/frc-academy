@@ -13,23 +13,6 @@
 /*CODE*/
 }`;
 
-  X('t-var', { tests:[
-    {name:'印出「我是 ○○○，隊號 8585」', main:true, out:/我是\s*\S.*，\s*隊號\s*8585/},
-    {name:'改變兩個變數的值，印出的句子會跟著變', main:true, sub:[[/int\s+teamNumber\s*=\s*8585/,'int teamNumber = 254'],[/String\s+name\s*=\s*"[^"]*"/,'String name = "測試員"']], subMsg:'找不到 int teamNumber = 8585; 或 String name = "...";', out:/我是\s*測試員，\s*隊號\s*254/}]});
-  X('t-battery', { bare:true, tests:[
-    {call:'batteryStatus(12.6)', want:'可用'},{call:'batteryStatus(11.2)', want:'請更換'},{name:'剛好 12.0 V', call:'batteryStatus(12.0)', want:'可用'},{name:'11.99 V', call:'batteryStatus(11.99)', want:'請更換', hide:1}]});
-  X('t-sum', { tests:[
-    {name:'印出 5050', main:true, out:'5050'},{name:'用 for 迴圈計算', need:/\bfor\s*\(/, msg:'題目要求用 for 迴圈'},{name:'答案是算出來的', need:p=>!/5050/.test(p), msg:'不能直接寫 5050，要用迴圈加出來'}]});
-  X('t-scores', {
-    task:'用迴圈把 <code>scores</code> 加總到 <code>int total</code>，再算出 <code>double average</code>（平均要有小數）。最後依序印出 <code>total</code> 和 <code>average</code>，各一行。',
-    answer:'public class Main {\n    public static void main(String[] args) {\n        int[] scores = {45, 62, 38, 71, 55};\n        int total = 0;\n        for (int s : scores) {\n            total += s;\n        }\n        double average = (double) total / scores.length;\n        System.out.println(total);\n        System.out.println(average);\n    }\n}\n',
-    tests:[
-    {name:'總分 271、平均 54.2', main:true, out:'271\n54.2'},
-    {name:'換成別場比賽的分數也要算對', main:true, sub:[['{45, 62, 38, 71, 55}','{10, 11}']], out:'21\n10.5'},
-    {name:'只有一場比賽', main:true, sub:[['{45, 62, 38, 71, 55}','{80}']], out:'80\n80.0', hide:1}]});
-  X('t-max', { cls:'Main', tests:[
-    {call:'Main.maxOf(3, 7)', want:7},{call:'Main.maxOf(9, 2)', want:9},{call:'Main.maxOf(-5, -8)', want:-5, hide:1},{call:'Main.maxOf(4, 4)', want:4, hide:1},
-    {name:'main 裡有呼叫 maxOf', need:p=>(p.match(/\bmaxOf\s*\(/g)||[]).length>=2, msg:'main 裡還沒有呼叫 maxOf'}]});
   X('c-const', { tests:[
     {name:'INTAKE_ID 是 5', on:false, call:'Constants.INTAKE_ID', want:5},{name:'MAX_SPEED 是 4.5', on:false, call:'Constants.MAX_SPEED', want:4.5},
     {name:'型別是 int 和 double，並宣告成 public static final', need:p=>/public\s+static\s+final\s+int\s+INTAKE_ID/.test(p)&&/public\s+static\s+final\s+double\s+MAX_SPEED/.test(p), msg:'兩個常數都要寫成 public static final，型別分別是 int 和 double'}]});
@@ -71,32 +54,7 @@
   X('c-scheduler', { tests:[
     {name:'每 20 ms 都會推進排程器', sim:s=>{ s.robot(); for(let i=0;i<5;i++){ s.tick(); s.ok(s.R.S.ran,'robotPeriodic() 執行時沒有呼叫 Scheduler.getDefault().run()'); } }},
     {name:'有加 @Override', need:/@Override\s+public\s+void\s+robotPeriodic\s*\(/, msg:'robotPeriodic() 前面要加 @Override'}]});
-  X('t-stick', { tests:[
-    {name:'儀表板出現 "Left Y"', sim:s=>{ s.robot(); s.axis('leftY',.4); s.tick(); const d=s.dash('Left Y'); s.ok(d,'儀表板上沒有 "Left Y"'); s.near(d.v,.4,'Left Y '); }},
-    {name:'推動搖桿時數值立刻更新', sim:s=>{ s.robot(); for(const v of [.1,-.5,.9]){ s.axis('leftY',v); s.tick(); s.near((s.dash('Left Y')||{}).v,v,'Left Y '); } }},
-    {name:'排程器還在執行', sim:s=>{ s.robot(); s.tick(); s.ok(s.R.S.ran,'Scheduler.getDefault().run() 不見了'); }}]});
 
-  const ROBOT = (f, hint) => `\n// ---------- Robot.java ----------\npublic class Robot extends TimedRobot {\n    ${f}\n    private final CommandXboxController controller = new CommandXboxController(0);\n\n    public Robot() {\n${hint}    }\n\n    @Override\n    public void robotPeriodic() {\n        Scheduler.getDefault().run();\n    }\n}\n`;
-  const full = (ex, field, hint) => { const cut = t => t.split('\n// Robot 建構子中：\n'); const [a] = cut(ex.starter), [b, r] = cut(ex.answer);
-    return { ver:2, starter:a+ROBOT(field, `        // ${hint}\n`), answer:b+ROBOT(field, r.trim().split('\n').map(l=>'        '+l+'\n').join('')) }; };
-  const get = id => CODE_EX.find(e=>e.id===id);
-  X('t-kraken', { ...full(get('t-kraken'),'private final Roller roller = new Roller();','在這裡寫預設指令與 A 鍵綁定'),
-    task:'在 <code>Roller</code> 裡寫 <code>spin()</code>：用 <code>run(coroutine -&gt; ...)</code> 一直讓 <code>motor</code> 以 0.3 轉動並 <code>yield</code>，命名為 <code>"Roller Spin"</code>。再到下面的 <code>Robot</code> 建構子：把預設指令設為 <code>roller.idle()</code>，並讓 A 鍵 <code>whileTrue</code> 綁定 <code>roller.spin()</code>（按住轉、放開停）。',
-    tests:[{name:'按住 A，馬達以 0.3 轉動', sim:s=>{ s.robot(); s.run(.1); s.near(s.v(1),0,'按 A 之前馬達輸出'); s.press('a'); s.run(.3); s.near(s.v(1),.3,'按住 A 時馬達輸出'); s.ok(s.running('Roller Spin'),'執行中的指令名稱不是 "Roller Spin"'); }},
-    {name:'放開 A，馬達停止', sim:s=>{ s.robot(); s.press('a'); s.run(.3); s.release('a'); s.run(.1); s.near(s.v(1),0,'放開 A 後馬達輸出'); s.ok(s.running('Roller Idle'),'預設指令 idle() 沒有接手'); }}]});
-  X('t-arcade', { ...full(get('t-arcade'),'private final Drive drive = new Drive();','在這裡設定 drive 的預設指令'),
-    task:'在 <code>arcade()</code> 的迴圈裡呼叫 <code>diffDrive.arcadeDrive</code>，把 <code>forward</code> 和 <code>turn</code> 的值傳進去。再到下面的 <code>Robot</code> 建構子，把 drive 的預設指令設為 <code>drive.arcade(...)</code>：前進用左搖桿 Y 軸、轉向用右搖桿 X 軸（兩個都要加負號）。',
-    tests:[{name:'左搖桿往前推，兩側都往前', sim:s=>{ s.robot(); s.axis('leftY',-1); s.run(.1); s.ok(s.v(1)>.9&&s.v(2)>.9,`往前推到底時，左 ${s.v(1).toFixed(2)}、右 ${s.v(2).toFixed(2)}，兩邊都應該接近 1`); }},
-    {name:'往後拉，兩側都後退', sim:s=>{ s.robot(); s.axis('leftY',.8); s.run(.1); s.ok(s.v(1)<-.3&&s.v(2)<-.3,`往後拉時，左 ${s.v(1).toFixed(2)}、右 ${s.v(2).toFixed(2)}，兩邊都應該是負的`); }},
-    {name:'右搖桿往右，機器人往右轉', sim:s=>{ s.robot(); s.axis('rightX',.8); s.run(.1); s.ok(s.v(1)>.3&&s.v(2)<-.3,`往右推時，左 ${s.v(1).toFixed(2)}、右 ${s.v(2).toFixed(2)}，應該左正右負`); }},
-    {name:'放開搖桿就停', hide:1, sim:s=>{ s.robot(); s.axis('leftY',-1); s.run(.1); s.axis('leftY',0); s.run(.04); s.near(s.v(1),0,'左側輸出'); s.near(s.v(2),0,'右側輸出'); }}]});
-  X('t-intake', { ...full(get('t-intake'),'private final Intake intake = new Intake();','在這裡寫預設指令與右肩鍵綁定'), ctx:'class Constants { static final int INTAKE_ID = 5; }',
-    task:'讓 <code>Intake</code> 繼承 <code>Mechanism</code>，並寫 <code>intakeIn()</code>：一直讓 <code>roller</code> 以 0.6 轉動並 <code>yield</code>，命名為 <code>"Intake In"</code>。再到下面的 <code>Robot</code> 建構子：預設指令設為 <code>intake.idle()</code>，右肩鍵 <code>rightBumper()</code> 用 <code>whileTrue</code> 綁定 <code>intake.intakeIn()</code>。',
-    tests:[{name:'按住右肩鍵，滾輪以 0.6 轉動', sim:s=>{ s.robot(); s.run(.1); s.press('rightBumper'); s.run(.3); s.near(s.v(5),.6,'按住右肩鍵時滾輪輸出'); s.ok(s.running('Intake In'),'執行中的指令名稱不是 "Intake In"'); }},
-    {name:'放開右肩鍵，滾輪停止', sim:s=>{ s.robot(); s.press('rightBumper'); s.run(.3); s.release('rightBumper'); s.run(.1); s.near(s.v(5),0,'放開後滾輪輸出'); s.ok(s.running('Intake Idle'),'預設指令 idle() 沒有接手'); }}]});
-  X('t-auto2s', { wrap:'class Drive extends Mechanism {\n  final TalonFX left = new TalonFX(1);\n  final TalonFX right = new TalonFX(2);\n/*CODE*/\n}', tests:[
-    {name:'前進時左右都是 0.3', sim:s=>{ s.cmd('Drive','forwardTwoSeconds'); s.run(1); s.near(s.v(1),.3,'1 秒時左側輸出'); s.near(s.v(2),.3,'1 秒時右側輸出'); }},
-    {name:'剛好 2 秒後停止', sim:s=>{ const c=s.cmd('Drive','forwardTwoSeconds'); s.run(1.96); s.near(s.v(1),.3,'1.96 秒時左側輸出'); s.run(.1); s.near(s.v(1),0,'2.06 秒時左側輸出'); s.near(s.v(2),0,'2.06 秒時右側輸出'); s.ok(!s.running(c),'停止後指令應該要結束'); }}]});
   X('c-pid', { wrap:'class Arm extends Mechanism {\n  final TalonFX motor = new TalonFX(1);\n  final PIDController pid = new PIDController(0.01, 0, 0);\n  double angle = 0;\n  public double getAngle() { return angle; }\n  public boolean atAngle(double t) { return Math.abs(angle - t) < 2; }\n  public double gravityFF() { return 0.05 * Math.cos(Math.toRadians(angle)); }\n/*CODE*/\n}', tests:[
     {name:'輸出 = PID 計算結果 + 重力前饋', sim:s=>{ s.cmd('Arm','toAngle',60); s.tick(); s.near(s.v(1),.65,'在 0 度、目標 60 度時馬達輸出',1e-4); }},
     {name:'每個循環都用最新角度重算', sim:s=>{ s.cmd('Arm','toAngle',60); s.tick(); s.set(s.o,'angle',30); s.tick(); s.near(s.v(1),.3+.05*Math.cos(Math.PI/6),'移動到 30 度時馬達輸出',1e-4); }},

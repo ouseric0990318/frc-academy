@@ -115,9 +115,11 @@ function awardXP(id, earned){
   if(delta) addXP(delta); else persist();
   return delta;
 }
+/* 只算現在還在練習區的題目（搬去考試的題目不算，已拿到的 XP 不受影響） */
+const doneCode = u => CODE_EX.filter(e=>u.code[e.id]).length, doneDebug = u => DEBUG.filter(b=>u.debug[b.id]).length;
 function updateUI(){   // 狀態改變後重算畫面上所有計數器
   if(!U) return;
-  const cnt = { debug:Object.keys(U.debug).length, code:Object.keys(U.code).length, xp:U.xp };
+  const cnt = { debug:doneDebug(U), code:doneCode(U), xp:U.xp };
   document.querySelectorAll('[data-cnt]').forEach(el=>{ const v = cnt[el.dataset.cnt]; if(v!=null) el.textContent = v; });
   if($('xpchip')) renderChip(); else if($('me')) renderMe();
 }
@@ -483,7 +485,7 @@ function vHome(){
     ${n ? `<button class="btn" onclick="go('#${n.act}/${n.c.id}')">${n.label} →</button>` : `<button class="btn" onclick="go('#electives')">前往延伸課程 →</button>`}
   </div>
   <div class="stats fade">
-    ${[['XP',`<span data-cnt="xp">${U.xp}</span>`],['每日連續',effStreak(U)+' 天'],['通過課程',`${mainDone+elDone} / ${allCourses().length}`],['程式實作',`<span data-cnt="code">${Object.keys(U.code).length}</span> / ${CODE_EX.length}`],['除錯題',`<span data-cnt="debug">${Object.keys(U.debug).length}</span> / ${DEBUG.length}`]]
+    ${[['XP',`<span data-cnt="xp">${U.xp}</span>`],['每日連續',effStreak(U)+' 天'],['通過課程',`${mainDone+elDone} / ${allCourses().length}`],['程式實作',`<span data-cnt="code">${doneCode(U)}</span> / ${CODE_EX.length}`],['除錯題',`<span data-cnt="debug">${doneDebug(U)}</span> / ${DEBUG.length}`]]
       .map(([l,v])=>`<div><b>${v}</b><small>${l}</small></div>`).join('')}
   </div>
   <div class="grid g2" style="margin-top:14px">
@@ -774,7 +776,7 @@ function vPractice(id){
   EX = ex;
   const cats = [...new Set(CODE_EX.map(e=>e.cat))];
   const hasMain = /static\s+void\s+main/.test(ex.starter);
-  setView(header('💻 程式實作', `寫好按「執行測試」，網站會編譯並實際執行你的程式，用測試案例評分（已完成 <span data-cnt="code">${Object.keys(U.code).length}</span> / ${CODE_EX.length}）`) + `
+  setView(header('💻 程式實作', `寫好按「執行測試」，網站會編譯並實際執行你的程式，用測試案例評分（已完成 <span data-cnt="code">${doneCode(U)}</span> / ${CODE_EX.length}）`) + `
    <div class="ide fade"><div class="card exlist">${cats.map(cat=>`<div class="grp">${cat}</div>`+CODE_EX.filter(e=>e.cat===cat).map(e=>
       `<button class="${e.id===ex.id?'on':''}" onclick="go('#practice/${e.id}')"><span class="ck ${U.code[e.id]?'ok':''}">${U.code[e.id]?'✓':''}</span><span style="flex:1">${e.title}</span><span class="tag ${e.diff}">${DIFF[e.diff]}</span></button>`).join('')).join('')}</div>
     <div class="card" style="min-width:0">
@@ -951,7 +953,7 @@ let dbgFilter = {diff:'all', topic:'all'};
 function vDebug(){
   const list = DEBUG.filter(b=>(dbgFilter.diff==='all'||b.diff===dbgFilter.diff)&&(dbgFilter.topic==='all'||b.topic===dbgFilter.topic));
   const diffName = {all:'全部', ...DIFF};
-  setView(header('🐞 除錯挑戰', `在 bug 跑到機器人上之前抓到它！已解出 <span data-cnt="debug">${Object.keys(U.debug).length}</span> / ${DEBUG.length}（第一次就答對，依難度得 15／30／60／120 XP）`) + `
+  setView(header('🐞 除錯挑戰', `在 bug 跑到機器人上之前抓到它！已解出 <span data-cnt="debug">${doneDebug(U)}</span> / ${DEBUG.length}（第一次就答對，依難度得 15／30／60／120 XP）`) + `
    <div class="filters"><div class="tabs">${Object.keys(diffName).map(k=>`<button class="${dbgFilter.diff===k?'on':''}" onclick="dbgFilter.diff='${k}';vDebug()">${diffName[k]}</button>`).join('')}</div>
      <div class="tabs">${['all','Java','v3','延伸'].map(k=>`<button class="${dbgFilter.topic===k?'on':''}" onclick="dbgFilter.topic='${k}';vDebug()">${k==='all'?'全部主題':k}</button>`).join('')}</div></div>
    ${list.map(b=>`<div class="card bug fade" id="bug-${b.id}"><div class="head"><span class="tag ${b.diff}">${diffName[b.diff]}</span><span class="tag ${b.topic==='Java'?'java':b.topic==='v3'?'v3':''}">${b.topic}</span>
@@ -1053,7 +1055,7 @@ function vProfile(){
      <div style="flex:1"><h2>${esc(U.name)}${isGuest?'（訪客）':''}</h2><p>Lv ${li.lv}・${titleOf(li.lv)}　｜　${isGuest?'訪客模式':(U.sub?esc(U.email)+'　｜　':'')+(U.realName?'真實姓名 '+esc(U.realName)+'　｜　':'')+'加入於 '+new Date(U.created).toLocaleDateString('zh-TW')}${U.isAdmin&&!isGuest?'　<span class="tag exam">管理員</span>':''}</p>
      <div class="prog" style="max-width:360px;margin-top:10px"><i style="width:${li.cur/li.need*100}%"></i></div><small class="muted">${li.cur} / ${li.need} XP 到下一級</small></div>
      <div style="display:flex;flex-direction:column;gap:8px">${isGuest?`<button class="btn amber" onclick="carryGuest=true;showAuth('register')">建立帳號保留進度</button>`:''}<button class="btn ghost" onclick="logout()">登出</button></div></div>
-   <div class="grid g4" style="margin-top:14px">${[['🏅','排名',myRank],['⚡','總 XP',U.xp],['📚','通過課程',`${passed} / ${allCourses().length}`],['🐞','除錯題',`${Object.keys(U.debug).length} / ${DEBUG.length}`]]
+   <div class="grid g4" style="margin-top:14px">${[['🏅','排名',myRank],['⚡','總 XP',U.xp],['📚','通過課程',`${passed} / ${allCourses().length}`],['🐞','除錯題',`${doneDebug(U)} / ${DEBUG.length}`]]
      .map(([i,l,v])=>`<div class="card stat"><div class="ic">${i}</div><div><b>${v}</b><small>${l}</small></div></div>`).join('')}</div>
    <div class="sec-title">🎖️ 成就（${U.ach.length} / ${ACH.length}）</div>
    <div class="grid g3">${ACH.map(a=>`<div class="ach ${U.ach.includes(a.id)?'':'off'}"><div class="ai">${a.icon}</div><div><b>${a.name}</b><small>${a.desc}</small></div></div>`).join('')}</div>
