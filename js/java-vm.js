@@ -7,6 +7,38 @@ const JavaVM = (function(){
 'use strict';
 class CErr extends Error { constructor(msg, line){ super(msg); this.line = line; } }
 
+/* ---------------- 0. 全形轉半形 ----------------
+   輸入法在全形／中文標點模式打出來的 ；（）“” 等，轉成程式用的半形。一個字換一個字，游標位置不會跑掉。
+   字串和註解裡的文字保持原樣（中文句子本來就會用全形標點）。 */
+const HALF = {'　':' ','“':'"','”':'"','„':'"','‘':"'",'’':"'",'。':'.','、':',','【':'[','】':']','〔':'[','〕':']','《':'<','》':'>','〈':'<','〉':'>','−':'-','–':'-'};
+const half1 = c => c>='！' && c<='～' ? String.fromCharCode(c.charCodeAt(0)-0xFEE0) : HALF[c] || c;
+const fold = s => String(s).replace(/[！-～　“”‘’]/g, half1);   // 比對輸出文字用：全形半形視為相同
+function half(src){
+  if(!/[^\x00-\x7f]/.test(src)) return src;
+  const n = src.length; let o = '', q = '';
+  for(let i=0;i<n;i++){
+    const c = src[i], h = half1(c);
+    if(c==='\n'){ q = ''; o += c; continue; }
+    if(q){
+      if(c==='\\'){ o += c; if(i+1<n && src[i+1]!=='\n') o += src[++i]; continue; }
+      if(c===q){ q = ''; o += c; continue; }
+      if(h===q){   // 字串裡的全形引號：後面沒有配對的半形引號，才當成字串結尾
+        const e = src.indexOf('\n', i), rest = src.slice(i+1, e<0?n:e).replace(/\\./g,'');
+        if((rest.split(q).length-1)%2===0){ q = ''; o += h; continue; }
+      }
+      o += c; continue;
+    }
+    if(h==='/' && i+1<n){
+      const d = half1(src[i+1]);
+      if(d==='/'){ const e = src.indexOf('\n', i), j = e<0?n:e; o += '//'+src.slice(i+2, j); i = j-1; continue; }
+      if(d==='*'){ const e = src.indexOf('*/', i+2), j = e<0?n:e+2; o += '/*'+src.slice(i+2, j); i = j-1; continue; }
+    }
+    if(h==='"' || h==="'") q = h;
+    o += h;
+  }
+  return o;
+}
+
 /* ---------------- 1. 斷詞 ---------------- */
 const KWS = new Set('abstract assert boolean break byte case catch char class continue default do double else enum extends final finally float for if implements import instanceof int interface long native new package private protected public return short static super switch synchronized this throw throws transient try void volatile while true false null'.split(' '));
 const PRIM = new Set(['int','double','boolean','char','long','float','short','byte']);
@@ -18,7 +50,7 @@ function lex(src){
   while(i < n){
     const c = src[i];
     if(c==='\n'){ line++; i++; continue; }
-    if(c===' ' || c==='\t' || c==='\r' || c==='\u00a0'){ i++; continue; }
+    if(c===' ' || c==='\t' || c==='\r' || /[\u00a0\u2000-\u200d\u202f\u2060\ufeff]/.test(c)){ i++; continue; }
     if(c==='/' && src[i+1]==='/'){ while(i<n && src[i]!=='\n') i++; continue; }
     if(c==='/' && src[i+1]==='*'){ const e = src.indexOf('*/', i+2); if(e<0) throw new CErr('註解 /* 沒有用 */ 結束（unclosed comment）', line); for(let k=i;k<e;k++) if(src[k]==='\n') line++; i = e+2; continue; }
     if(FULL[c]) throw new CErr(`這裡用了全形符號「${c}」，程式碼要改用半形「${FULL[c]}」（illegal character）`, line);
@@ -669,5 +701,5 @@ class Compiler {
 }
 function lev(a,b){ const d=[...Array(b.length+1).keys()]; for(let i=1;i<=a.length;i++){ let p=d[0]; d[0]=i; for(let j=1;j<=b.length;j++){ const t=d[j]; d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1)); p=t; } } return d[b.length]; }
 
-return { Compiler, CErr, lex };
+return { Compiler, CErr, lex, half, fold };
 })();

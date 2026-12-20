@@ -126,11 +126,11 @@ async function mkStart(pid){
   }
   const nm = await ask('請輸入你的真實姓名\n成績會用這個名字登記給檢核人員，請勿使用暱稱。', {ok:'下一步', input:'text', value:U.realName||''});
   if(nm===null) return;
-  const rn = nm.trim().replace(/\s+/g,' ');
+  const rn = JavaVM.fold(nm).trim().replace(/\s+/g,' ');
   if(!/^[一-鿿A-Za-z][一-鿿A-Za-z·.\s]{1,19}$/.test(rn)) return toast('請輸入 2～20 字的真實姓名（中文或英文）', 3000);
   U.realName = rn; persist();
   let code = '';
-  if(C.needCode){ const v = await ask('請輸入檢核人員公布的考場代碼', {ok:'確認', input:'text'}); if(v===null) return; code = v.trim(); }
+  if(C.needCode){ const v = await ask('請輸入檢核人員公布的考場代碼', {ok:'確認', input:'text'}); if(v===null) return; code = JavaVM.fold(v).trim(); }
   const msg = P.lock
     ? `${rn}，確定開始${P.name}（${C.min} 分鐘）？\n不可使用 AI 工具。開始後會進入全螢幕，離開全螢幕、切換分頁或切到其他程式達 ${C.maxLeave} 次會自動交卷。`
     : `${rn}，確定開始${P.name}（${C.min} 分鐘）？\n這一階段可以使用 AI 工具，但不可和其他人討論。時間到會自動交卷。`;
@@ -165,7 +165,7 @@ function mkRender(no){
     body = `<h2 style="margin:10px 0 6px">${it.no}　${ex.title}</h2><div style="line-height:1.75;color:#d3d9e6">${ex.task}</div>${givenHTML(ex)}
       <div class="editor" style="margin-top:12px"><div class="gut" id="gut">1</div><div class="wrap"><pre id="hl"></pre><textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div></div>
       <div class="toolbar"><button class="btn" onclick="mkTry()">▶ 編譯並跑公開範例</button></div>
-      <div class="muted" style="font-size:12.5px;margin-top:8px">Ctrl + Enter 跑範例・Tab 縮排・會自動儲存。這裡只跑公開範例，隱藏測試交卷後才計分。</div><div id="exOut" style="margin-top:12px"></div>`;
+      <div class="muted" style="font-size:12.5px;margin-top:8px">Ctrl + Enter 跑範例・Tab 縮排・會自動儲存。全形標點會自動換成半形（字串和註解裡不變）。這裡只跑公開範例，隱藏測試交卷後才計分。</div><div id="exOut" style="margin-top:12px"></div>`;
   } else {
     const pick = m.mc[it.no];
     body = `<h2 style="margin:10px 0 6px">${it.no}　${ex.q}</h2>${codeBlock(ex.code)}
@@ -183,11 +183,11 @@ function mkRender(no){
     </div></div>`);
   if(it.ex){
     const ed = $('ed');
-    ed.value = m.code[it.no] ?? ex.starter;
+    ed.value = JavaVM.half(m.code[it.no] ?? ex.starter);
     edSync();
-    ed.addEventListener('input', ()=>{ edSync(); if(!U.mock) return; U.mock.code[it.no]=ed.value; clearTimeout(ed._t); ed._t=setTimeout(persist,600); mkMark(it); });
+    edBind(ed, ()=>{ edSync(); if(!U.mock) return; U.mock.code[it.no]=ed.value; clearTimeout(ed._t); ed._t=setTimeout(persist,600); mkMark(it); });
     ed.addEventListener('scroll', ()=>{ $('hl').scrollTop=ed.scrollTop; $('hl').scrollLeft=ed.scrollLeft; $('gut').scrollTop=ed.scrollTop; });
-    ed.addEventListener('keydown', e=>{ if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); mkTry(); return; } edKey(e); });
+    ed.addEventListener('keydown', e=>{ if(imeKey(e)) return; if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); mkTry(); return; } edKey(e); });
   } else {
     const w = $('why'); w.value = m.why[it.no] || '';
     w.addEventListener('input', ()=>{ if(!U.mock) return; U.mock.why[it.no]=w.value; clearTimeout(w._t); w._t=setTimeout(persist,600); });

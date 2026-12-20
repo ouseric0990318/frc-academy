@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FRC 程式學院｜Java × Commands v3</title>
 <meta name="claude:search" content="FRC 隊員用的互動式 Java 與 WPILib Commands v3 學習網站。可以上課、做測驗、在網頁編輯器寫程式並自動檢查、挑戰找 bug，也有限時計分的術科模擬題、每日挑戰和排行榜。深色介面，左側選單，類似程式練習平台或闖關式課程。">
-<link rel="stylesheet" href="css/style.css?v=4">
+<link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
 
@@ -14,37 +14,38 @@
   <div class="auth-hero">
     <div class="brand" style="padding:0"><div class="logo">FA</div><div><b>FRC 程式學院</b><small>Java × Commands v3</small></div></div>
     <h1>從第一行 Java<br>到<span>會動的機器人</span></h1>
-    <p>專為 FRC 隊員設計的互動學習平台：先上課、再測驗，親手寫程式、抓 bug，還能和隊友比排行榜。</p>
-    <div class="feat">
-      <div><b>🗺️ 主線課程</b><span class="muted">8 關從 Java 到 v3</span></div>
-      <div><b>🧩 延伸課程</b><span class="muted">Intake、Shooter、自動路徑…</span></div>
-      <div><b>💻 程式實作</b><span class="muted">線上編譯、跑測試評分</span></div>
-      <div><b>🐞 除錯挑戰</b><span class="muted">找出隱藏的 bug</span></div>
-      <div><b>📅 每日挑戰</b><span class="muted">累積連續天數</span></div>
-      <div><b>🏆 排行榜</b><span class="muted">和隊友一較高下</span></div>
-    </div>
+    <p>先上課，再寫程式讓網站執行測試，還能和隊友比排行榜。</p>
+    <div id="authRobot"></div>
+    <p class="robo-cap">點機器人的部位，看它的程式怎麼寫</p>
   </div>
   <div class="auth-box"><div class="auth-card card" id="authCard" style="padding:28px"></div></div>
 </div>
 
 <!-- 主程式 -->
 <div id="app" class="app hidden">
-  <aside class="side">
-    <div class="brand"><div class="logo">FA</div><div><b>FRC 程式學院</b><small>Java × Commands v3</small></div></div>
+  <!-- 手機版：上方列＋從左邊滑出的選單。電腦版只會看到 aside -->
+  <header class="mbar" id="mbar">
+    <button type="button" class="icon-btn" id="menuBtn" aria-label="開啟選單" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <a class="mbar-t" href="#home"><span class="logo">FA</span><b>FRC 程式學院</b></a>
+  </header>
+  <div class="scrim" id="scrim"></div>
+  <aside class="side" id="side">
+    <div class="brand"><div class="logo">FA</div><div><b>FRC 程式學院</b><small>Java × Commands v3</small></div>
+      <button type="button" class="icon-btn side-x" id="menuClose" aria-label="關閉選單"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <nav class="nav">
-      <a href="#home" data-r="home"><span class="ic">🏠</span><span class="t">首頁</span></a>
+      <a href="#home" data-r="home"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/></svg></span><span class="t">首頁</span></a>
       <div class="sec">課程</div>
-      <a href="#path" data-r="path"><span class="ic">🗺️</span><span class="t">主線課程</span></a>
-      <a href="#electives" data-r="electives"><span class="ic">🧩</span><span class="t">延伸課程</span></a>
-      <a href="#learn" data-r="learn"><span class="ic">📚</span><span class="t">學習專區</span></a>
+      <a href="#path" data-r="path"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3.5 3.5 0 000-7H9a3.5 3.5 0 010-7h7"/></svg></span><span class="t">主線課程</span></a>
+      <a href="#electives" data-r="electives"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 13h7v7h-7zM4 13h7v7H4zM16.5 4v7M13 7.500h7"/></svg></span><span class="t">延伸課程</span></a>
+      <a href="#learn" data-r="learn"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/></svg></span><span class="t">學習專區</span></a>
       <div class="sec">練習</div>
-      <a href="#practice" data-r="practice"><span class="ic">💻</span><span class="t">程式實作</span></a>
-      <a href="#debug" data-r="debug"><span class="ic">🐞</span><span class="t">除錯挑戰</span></a>
-      <a href="#daily" data-r="daily"><span class="ic">📅</span><span class="t">每日挑戰</span></a>
-      <a href="#exam" data-r="exam"><span class="ic">🎯</span><span class="t">術科考試</span></a>
+      <a href="#practice" data-r="practice"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM7 10l3 2.500L7 15M12.500 15H17"/></svg></span><span class="t">程式實作</span></a>
+      <a href="#debug" data-r="debug"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9h8v6a4 4 0 01-8 0zM9 9a3 3 0 016 0M4 8l4 3M20 8l-4 3M3 14h5M16 14h5M5 20l3.500-3M19 20l-3.500-3"/></svg></span><span class="t">除錯挑戰</span></a>
+      <a href="#daily" data-r="daily"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M9 15l2 2 4-4"/></svg></span><span class="t">每日挑戰</span></a>
+      <a href="#exam" data-r="exam"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17H6zM9 2.500h6v3H9zM9 11h6M9 15h4"/></svg></span><span class="t">術科考試</span></a>
       <div class="sec">社群</div>
-      <a href="#rank" data-r="rank"><span class="ic">🏆</span><span class="t">排行榜</span></a>
-      <a href="#admin" data-r="admin" id="navAdmin" class="hidden"><span class="ic">🛠️</span><span class="t">管理後台</span></a>
+      <a href="#rank" data-r="rank"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-7h5v7M9.500 20V6h5v14M15 20v-5h5v5z"/></svg></span><span class="t">排行榜</span></a>
+      <a href="#admin" data-r="admin" id="navAdmin" class="hidden"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></span><span class="t">管理後台</span></a>
     </nav>
     <button type="button" class="me" id="me" onclick="location.hash='#profile'" aria-label="個人檔案"></button>
   </aside>
@@ -53,19 +54,21 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="js/config.js?v=4"></script>
-<script src="js/data-core.js?v=4"></script>
-<script src="js/data-electives.js?v=4"></script>
-<script src="js/data-practice.js?v=4"></script>
-<script src="js/data-extra.js?v=4"></script>
-<script src="js/java-vm.js?v=4"></script>
-<script src="js/java-lib.js?v=4"></script>
-<script src="js/data-tests.js?v=4"></script>
-<script src="js/data-more.js?v=4"></script>
-<script src="js/data-more-ex.js?v=4"></script>
-<script src="js/data-exam.js?v=4"></script>
-<script src="js/app.js?v=4"></script>
-<script src="js/exam.js?v=4"></script>
-<script src="js/admin.js?v=4"></script>
+<script src="js/config.js?v=9"></script>
+<script src="js/data-core.js?v=9"></script>
+<script src="js/data-electives.js?v=9"></script>
+<script src="js/data-practice.js?v=9"></script>
+<script src="js/data-extra.js?v=9"></script>
+<script src="js/java-vm.js?v=9"></script>
+<script src="js/java-lib.js?v=9"></script>
+<script src="js/data-tests.js?v=9"></script>
+<script src="js/data-more.js?v=9"></script>
+<script src="js/data-more-ex.js?v=9"></script>
+<script src="js/data-photon.js?v=9"></script>
+<script src="js/data-exam.js?v=9"></script>
+<script src="js/robot.js?v=9"></script>
+<script src="js/app.js?v=9"></script>
+<script src="js/exam.js?v=9"></script>
+<script src="js/admin.js?v=9"></script>
 </body>
 </html>

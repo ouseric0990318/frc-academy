@@ -410,7 +410,7 @@ class Sim {
   dash(k){ return this.R.dash[k]; }
   set(o,n,v){ const k='f_'+n; o[k]=o[k] instanceof D?new D(v):v; }
   cmd(cls,m,...a){ this.o=this.make(cls); return this.sched(this.call(this.o,m,...a)); }
-  named(c,n){ this.ok(c.f_nm===n,`指令名稱應該是 "${n}"，實際是 "${c.f_nm}"`); }
+  named(c,n){ this.ok(c.f_nm===n,`指令名稱應該是 "${n}"，實際是 "${c.f_nm}"${widthTip(c.f_nm,n)}`); }
   ev(n,e){ return this.R.S.log.findIndex(x=>x.n===n&&x.e===e); }
   began(n){ this.ok(this.ev(n,'start')>=0,`指令「${n}」沒有被執行`); return this.R.S.log[this.ev(n,'start')].t; }
   ended(n,e='end'){ const i=this.ev(n,e); this.ok(i>=0,e==='end'?`指令「${n}」沒有執行到結束`:`指令「${n}」應該要被取消`); return this.R.S.log[i].t; }
@@ -431,6 +431,7 @@ const strip=s=>s.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\
 function assemble(ex,code){ const w=ex.wrap||(ex.bare?'class Solution {\n/*CODE*/\n}':'/*CODE*/'); const i=w.indexOf('/*CODE*/'); const pre=w.slice(0,i); return { src:pre+code+w.slice(i+8)+'\n'+(ex.ctx||''), off:pre.split('\n').length-1, n:code.split('\n').length }; }
 const mapErr=(errs,A)=>errs.map(e=>{ const l=e.line-A.off; return l>=1&&l<=A.n?{line:l,msg:e.msg}:{line:l<1?1:A.n,msg:e.msg,far:true}; });
 function clean(s){ return s.replace(/\r/g,'').split('\n').map(l=>l.trimEnd()).join('\n').replace(/\n+$/,''); }
+const fold=JavaVM.fold, widthTip=(a,b)=>typeof a==='string'&&typeof b==='string'&&a!==b&&fold(a)===fold(b)?'（文字一樣，只差在全形／半形）':'';
 const same=(R,v,w)=>{ if(typeof w==='function') return w(v); if(typeof w==='number') return v!=null&&typeof v!=='string'&&typeof v!=='boolean'&&Math.abs(num(v)-w)<1e-6; if(w===null) return v===null; if(typeof w==='boolean') return v===w; return R.sp(v)===w; };
 function check(ex,code,o={}){
   const A=assemble(ex,code), P=compile(A.src);
@@ -448,9 +449,9 @@ function check(ex,code,o={}){
     if(t.need){ const pl=strip(code), ok=typeof t.need==='function'?t.need(pl):t.need.test(pl); r.ok=!!ok; if(!ok) r.msg=t.msg; continue; }
     if(terr.has(t)){ r.msg=terr.get(t); continue; }
     let R=null; try{
-      if(t.call||t.run){ R=boot(T); if(t.batt) R.batt=t.batt; const v=R.drain(R.cs(`T$${list.indexOf(t)}`,'go',[])); r.ok=same(R,v,t.want); if(!r.ok){ let s; try{ s=typeof v==='string'?`"${v}"`:R.drain(R.str(v)); }catch(e){ s=R.sp(v); } r.msg=`${t.call&&t.name!==t.call?t.call+' ':''}預期 ${typeof t.want==='function'?(t.wantText||'符合條件'):show(t.want)}，實際得到 ${s}`; } }
+      if(t.call||t.run){ R=boot(T); if(t.batt) R.batt=t.batt; const v=R.drain(R.cs(`T$${list.indexOf(t)}`,'go',[])); r.ok=same(R,v,t.want); if(!r.ok){ let s; try{ s=typeof v==='string'?`"${v}"`:R.drain(R.str(v)); }catch(e){ s=R.sp(v); } r.msg=`${t.call&&t.name!==t.call?t.call+' ':''}預期 ${typeof t.want==='function'?(t.wantText||'符合條件'):show(t.want)}，實際得到 ${s}${widthTip(v,t.want)}`; } }
       else if(t.main){ let p=P; if(t.sub){ let s=code; for(const [a,b] of t.sub){ if(typeof a==='string'?!s.includes(a):!a.test(s)) throw new TF(t.subMsg||`題目給的「${String(a).slice(0,40)}」被改掉了，請保留原本的資料`); s=s.replace(a,b); } p=compile(assemble(ex,s).src); if(p.errors.length) throw new TF('換一組資料後編譯失敗：'+p.errors[0].msg); }
-        R=boot(p); R.drain(R.cs(ex.mainCls||'Main','main',[R.arr('',[])])); const got=clean(R.out); r.out=got; if(typeof t.out==='function'){ const z=t.out(got,R); r.ok=z===true; if(!r.ok) r.msg=typeof z==='string'?z:'輸出和題目要求的不一樣'; } else if(t.out instanceof RegExp){ r.ok=t.out.test(got); if(!r.ok) r.msg=`印出的內容不符：${got?`「${got.slice(0,120)}」`:'什麼都沒印'}`; } else { r.ok=got===clean(t.out); if(!r.ok) r.msg=`預期印出「${clean(t.out).replace(/\n/g,' ⏎ ')}」，實際${got?`是「${got.slice(0,160).replace(/\n/g,' ⏎ ')}」`:'什麼都沒印'}`; } }
+        R=boot(p); R.drain(R.cs(ex.mainCls||'Main','main',[R.arr('',[])])); const got=clean(R.out); r.out=got; if(typeof t.out==='function'){ const z=t.out(got,R); r.ok=z===true; if(!r.ok) r.msg=typeof z==='string'?z:'輸出和題目要求的不一樣'; } else if(t.out instanceof RegExp){ r.ok=t.out.test(got)||t.out.test(fold(got)); if(!r.ok) r.msg=`印出的內容不符：${got?`「${got.slice(0,120)}」`:'什麼都沒印'}`; } else { r.ok=fold(got)===fold(clean(t.out)); if(!r.ok) r.msg=`預期印出「${clean(t.out).replace(/\n/g,' ⏎ ')}」，實際${got?`是「${got.slice(0,160).replace(/\n/g,' ⏎ ')}」`:'什麼都沒印'}`; } }
       else if(t.sim){ R=boot(P); const s=new Sim(R); r.sim=true; try{ t.sim(s); r.ok=true; } finally{ r.trace=s.trace(); r.time=R.t; } }
     }catch(e){ if(e instanceof Halt&&e.kind!=='int') halted++; r.ok=false; r.msg=fail(R,e,A.off,A.n); }
   }

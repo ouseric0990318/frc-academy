@@ -57,7 +57,7 @@ function admExam(){
 }
 async function admSaveExam(btn){
   const exam = {};
-  Object.keys(PAPERS).forEach(pid=>{ exam[pid] = { open:$('ao-'+pid).checked, min:+$('am-'+pid).value, code:$('ac-'+pid).value };
+  Object.keys(PAPERS).forEach(pid=>{ exam[pid] = { open:$('ao-'+pid).checked, min:+$('am-'+pid).value, code:JavaVM.fold($('ac-'+pid).value).trim() };
     if($('al-'+pid)) exam[pid].maxLeave = +$('al-'+pid).value; });
   await admSaveCfg({ exam }, btn);
 }
@@ -142,7 +142,7 @@ function admAdmins(){
 async function admSaveAdmins(btn){
   btn.disabled = true;
   try{
-    const admins = $('aAdmins').value.split(/[\s,，]+/).map(x=>x.trim()).filter(Boolean);
+    const admins = JavaVM.fold($('aAdmins').value).split(/[\s,;、]+/).map(x=>x.trim()).filter(Boolean);
     const j = await admPost({ action:'admin_admins', admins }); if(!j.ok) throw new Error(j.error);
     ADM.admins = j.admins; toast('✅ 已儲存管理員名單（對方重新登入後生效）', 3000);
   }catch(e){ toast('儲存失敗：'+e.message, 3000); }

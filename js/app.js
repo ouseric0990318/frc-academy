@@ -35,6 +35,8 @@ const codeBlock = c => `<pre class="code">${highlight(c)}</pre>`;
 let toastTimer;
 function toast(msg, ms=2200){ const t=$('toast'); t.innerHTML=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),ms); }
 
+const imeKey = e => e.isComposing || e.keyCode===229;   // 輸入法正在選字：這時的 Enter 是選字，不是送出
+
 /* 頁內對話框：取代 confirm / prompt（發布後的頁面不允許瀏覽器內建對話框） */
 function ask(msg, {ok='確定', input=null, value=''}={}){
   return new Promise(res=>{
@@ -43,7 +45,7 @@ function ask(msg, {ok='確定', input=null, value=''}={}){
     w.querySelector('.dlg-msg').textContent = msg; w.querySelector('[data-v="1"]').textContent = ok;
     const inp = w.querySelector('.dlg-in'); if(inp) inp.value = value;
     const done = v => { w.remove(); document.removeEventListener('keydown', key); res(input ? (v ? inp.value : null) : v); };
-    const key = e => { if(e.key==='Escape') done(false); if(e.key==='Enter') done(true); };
+    const key = e => { if(imeKey(e)) return; if(e.key==='Escape') done(false); if(e.key==='Enter') done(true); };
     w.addEventListener('click', e => { if(e.target===w) done(false); const b=e.target.closest('[data-v]'); if(b) done(b.dataset.v==='1'); });
     document.addEventListener('keydown', key);
     document.body.appendChild(w); (inp || w.querySelector('[data-v="1"]')).focus();
@@ -436,6 +438,7 @@ function renderChip(){
   renderMe();
 }
 function header(title, sub=''){
+  title = title.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '');
   return `<div class="top fade"><div class="grow"><h1>${title}</h1>${sub?`<p>${sub}</p>`:''}</div><div class="xpchip" id="xpchip"></div></div>`;
 }
 function setView(html){ $('view').innerHTML = html; renderChip(); window.scrollTo(0,0); }
@@ -456,6 +459,25 @@ function route(){
   (views[page] || vHome)(a, b, page);
 }
 window.addEventListener('hashchange', route);
+
+/* 手機版側欄：點選單鈕打開；點連結、背景、關閉鈕或按 Esc 收起 */
+function menu(open){
+  const app = $('app'); if(open === app.classList.contains('menu')) return;
+  app.classList.toggle('menu', open);
+  document.documentElement.classList.toggle('noscroll', open);
+  $('menuBtn').setAttribute('aria-expanded', open);
+  document.querySelector('.main').inert = $('mbar').inert = open;   // 打開時，後面的頁面不能點也不能用 Tab 移過去
+  (open ? $('menuClose') : $('menuBtn')).focus({ preventScroll:true });
+}
+$('menuBtn').onclick = () => menu(true);
+$('menuClose').onclick = $('scrim').onclick = () => menu(false);
+$('side').addEventListener('click', e=>{ if(e.target.closest('.nav a,.me')) menu(false); });
+window.addEventListener('hashchange', ()=>menu(false));
+matchMedia('(max-width:820px)').addEventListener('change', e=>{ if(!e.matches) menu(false); });
+document.addEventListener('keydown', e=>{ if(!$('app').classList.contains('menu')) return;
+  if(e.key==='Escape') menu(false);
+  if(/^(Escape|ArrowLeft|ArrowRight)$/.test(e.key)) e.stopImmediatePropagation();   // 不要同時翻課文頁
+});
 const go = h => { if(location.hash===h) route(); else location.hash = h; };
 
 /* ======================== 首頁 ======================== */
@@ -477,13 +499,14 @@ function vHome(){
   const notice = (TEAM.cfg && TEAM.cfg.notice || '').trim();
   setView(header(`${greet}，${esc(U.name)}`, `Lv ${li.lv}・${titleOf(li.lv)}　距離下一級還差 ${li.need-li.cur} XP`) + `
   ${notice?`<div class="notice fade">📢 ${esc(notice).replace(/\n/g,'<br>')}</div>`:''}
-  <div class="hello fade"><div style="flex:1">
-    <div class="muted" style="font-size:13px">主線進度 ${mainDone} / 8</div>
-    <h2>${n ? `下一步：第 ${n.c.idx+1} 關・${n.c.title}` : '主線課程全部完成！'}</h2>
-    <p>${n ? n.c.desc : '去延伸課程挑戰 Intake、Shooter、自動路徑，或到程式實作動手寫寫看吧！'}</p>
-    <div class="prog" style="max-width:420px;margin-top:12px"><i style="width:${mainDone/8*100}%"></i></div></div>
-    ${n ? `<button class="btn" onclick="go('#${n.act}/${n.c.id}')">${n.label} →</button>` : `<button class="btn" onclick="go('#electives')">前往延伸課程 →</button>`}
+  <section class="hero"><div class="hero-next">
+    <div class="muted">主線進度 ${mainDone} / 8</div>
+    <h2>${n ? `第 ${n.c.idx+1} 關：${n.c.title}` : '主線課程全部完成'}</h2>
+    <p>${n ? n.c.desc : '接著去延伸課程學 Intake、Shooter 和自動路徑，或到程式實作動手寫。'}</p>
+    <div class="prog"><i style="width:${mainDone/8*100}%"></i></div>
+    ${n ? `<button class="btn" onclick="go('#${n.act}/${n.c.id}')">${n.label}</button>` : `<button class="btn" onclick="go('#electives')">前往延伸課程</button>`}
   </div>
+  <div class="hero-robo">${robotHTML()}<p class="robo-cap">點機器人的部位，看它的程式怎麼寫</p></div></section>
   <div class="stats fade">
     ${[['XP',`<span data-cnt="xp">${U.xp}</span>`],['每日連續',effStreak(U)+' 天'],['通過課程',`${mainDone+elDone} / ${allCourses().length}`],['程式實作',`<span data-cnt="code">${doneCode(U)}</span> / ${CODE_EX.length}`],['除錯題',`<span data-cnt="debug">${doneDebug(U)}</span> / ${DEBUG.length}`]]
       .map(([l,v])=>`<div><b>${v}</b><small>${l}</small></div>`).join('')}
@@ -644,7 +667,7 @@ function renderQ(){
     h += `<div class="opts">${ord.map((oi,k)=>`<button class="opt" data-i="${oi}" onclick="ansMC(this)"><span class="k">${'ABCD'[k]}</span><span>${q.t==='predict'?'<code>'+esc(q.opts[oi])+'</code>':q.opts[oi]}</span></button>`).join('')}</div>`; }
   h += `<div id="feedback"></div></div></div>`;
   setView(h);
-  if(q.t==='fill'){ const i=$('fillIn'); i.focus(); i.onkeydown=e=>{ if(e.key==='Enter') ansFill(); }; }
+  if(q.t==='fill'){ const i=$('fillIn'); i.focus(); i.onkeydown=e=>{ if(e.key==='Enter' && !imeKey(e)) ansFill(); }; }
   if(q.t==='order') renderOrder();
 }
 const quizLocked = () => !Q || Q.answered || Date.now() < (Q.lockUntil||0);
@@ -664,7 +687,7 @@ function ansMC(btn){
   qDone(ok);
 }
 function ansFill(){
-  if(quizLocked()) return; const q=Q.qs[Q.n], v=$('fillIn').value.trim();
+  if(quizLocked()) return; const q=Q.qs[Q.n], v=JavaVM.fold($('fillIn').value).trim();
   if(!v) return toast('先輸入答案喔！');
   const ok = q.ans.includes(v); $('fillIn').disabled=true; $('fillIn').style.borderColor = ok?'var(--good)':'var(--bad)';
   qDone(ok, ok?'':`正確答案：<code>${esc(q.ans[0])}</code>`);
@@ -786,14 +809,14 @@ function vPractice(id){
       <div class="editor"><div class="gut" id="gut">1</div><div class="wrap"><pre id="hl"></pre><textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div></div>
       <div class="toolbar"><button class="btn good" onclick="runChecks()">✅ 執行測試</button>${hasMain?'<button class="btn" onclick="runMain()">▶ 執行程式</button>':''}<button class="btn ghost" id="btnHint" onclick="exHint()">💡 提示</button>
         <button class="btn ghost" id="btnAns" onclick="exAnswer()">👁 看答案</button><div class="grow"></div><button class="btn ghost" onclick="exReset()">↺ 重設</button></div>
-      <div class="muted" style="font-size:12.5px;margin-top:8px">Ctrl + Enter 執行測試・Tab 縮排・Esc 跳出編輯器・會自動儲存草稿。程式在你的瀏覽器裡編譯執行，馬達和感測器是模擬的；能通過測試，上真的機器人前還是要照安全流程檢查。</div>
+      <div class="muted" style="font-size:12.5px;margin-top:8px">Ctrl + Enter 執行測試・Tab 縮排・Esc 跳出編輯器・會自動儲存草稿。全形標點會自動換成半形（字串和註解裡不變）。程式在你的瀏覽器裡編譯執行，馬達和感測器是模擬的；能通過測試，上真的機器人前還是要照安全流程檢查。</div>
       <div id="exOut" style="margin-top:12px"></div>
       ${(()=>{ const i=CODE_EX.indexOf(ex), nx=CODE_EX[i+1]; return nx?`<div class="actions"><button class="btn ghost sm" onclick="go('#practice/${nx.id}')">下一題：${nx.title} →</button></div>`:''; })()}
     </div></div>`);
   const ed=$('ed');
-  ed.value = U.drafts[dkey(ex)] ?? ex.starter;
+  ed.value = JavaVM.half(U.drafts[dkey(ex)] ?? ex.starter);
   edSync();
-  ed.addEventListener('input', ()=>{ edSync(); U.drafts[dkey(ex)]=ed.value; clearTimeout(ed._t); ed._t=setTimeout(persist,600); });
+  edBind(ed, ()=>{ edSync(); U.drafts[dkey(ex)]=ed.value; clearTimeout(ed._t); ed._t=setTimeout(persist,600); });
   ed.addEventListener('scroll', ()=>{ $('hl').scrollTop=ed.scrollTop; $('hl').scrollLeft=ed.scrollLeft; $('gut').scrollTop=ed.scrollTop; });
   ed.addEventListener('keydown', edKey);
 }
@@ -835,10 +858,44 @@ function edSync(){
   $('gut').textContent = ed.value.split('\n').map((_,i)=>i+1).join('\n');
   $('hl').scrollTop=ed.scrollTop; $('gut').scrollTop=ed.scrollTop;
 }
+/* 輸入法：選字途中不動內容；字打進來之後，只把「剛打進來的那一段」的全形標點換成半形。
+   用 execCommand 換字才能保留 Ctrl+Z；復原時不再轉換，不然會一直退不回去。 */
+function edBind(ed, onInput){
+  ed._prev = ed.value; ed._ime = false;
+  const run = e => { edFix(ed, e); onInput(); };
+  ed.addEventListener('input', run);
+  ed.addEventListener('compositionstart', ()=>{ ed._ime = true; });
+  ed.addEventListener('compositionend', ()=>{ ed._ime = false; setTimeout(()=>{ if(ed.isConnected) run(); }, 0); });
+}
+function edSwap(ed, a, b, text){
+  const want = ed.value.slice(0,a)+text+ed.value.slice(b);
+  ed.setSelectionRange(a, b);
+  try{ if(document.activeElement===ed) document.execCommand(text?'insertText':'delete', false, text); }catch(e){}
+  if(ed.value!==want) ed.value = want;
+}
+function edFix(ed, e){
+  if(ed._fix || ed._ime || (e && e.isComposing)) return;
+  const v = ed.value, p = ed._prev; ed._prev = v;
+  if(v===p || ed.readOnly || /^history/.test(e && e.inputType || '')) return;
+  let a = 0, z = 0; const m = Math.min(v.length, p.length);
+  while(a<m && v[a]===p[a]) a++;
+  while(z<m-a && v[v.length-1-z]===p[p.length-1-z]) z++;
+  const b = v.length-z, h = JavaVM.half(v).slice(a, b);
+  if(h===v.slice(a, b)) return;
+  let s = ed.selectionStart, en = ed.selectionEnd; const top = ed.scrollTop, left = ed.scrollLeft;
+  ed._fix = true;
+  try{
+    edSwap(ed, a, b, h);
+    const ls = v.lastIndexOf('\n', a-1)+1;
+    if(h==='}' && /^\s{4,}$/.test(v.slice(ls, a))){ edSwap(ed, ls, ls+4, ''); s -= 4; en -= 4; }   // 和直接打 } 一樣自動退縮排
+    ed.setSelectionRange(s, en); ed.scrollTop = top; ed.scrollLeft = left;
+  } finally { ed._fix = false; ed._prev = ed.value; }
+}
 function edInsert(ed, text, selStart, selEnd){
   ed.setRangeText(text, selStart, selEnd, 'end'); ed.dispatchEvent(new Event('input'));
 }
 function edKey(e){
+  if(imeKey(e)) return;
   const ed=e.target, s=ed.selectionStart, en=ed.selectionEnd, v=ed.value;
   if(e.key==='Escape'){ e.preventDefault(); ed.blur(); (document.querySelector('.toolbar .btn') || document.querySelector('.actions .btn'))?.focus(); return; }
   if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); return runChecks(); }
@@ -856,7 +913,7 @@ function edKey(e){
 }
 /* ---- 編譯與測試結果 ---- */
 function judge(ex, code, opt){   // 虛擬機本身出問題時回報 crash，不能讓頁面壞掉
-  try{ return JavaVM.check(ex, code, opt); }
+  try{ return JavaVM.check(ex, JavaVM.half(code), opt); }
   catch(e){ console.error(e); return { errors:[], warnings:[], tests:[], ok:false, crash:true }; }
 }
 const errHTML = errs => `<div class="checks">${errs.map(e=>`<div class="no">🧱 <span><b>第 ${e.line} 行</b>${e.far?'附近':''}　${esc(e.msg)}</span></div>`).join('')}</div>`;
@@ -879,7 +936,7 @@ function runMain(){
   $('exOut').innerHTML = execHTML($('ed').value, EX);
 }
 function execHTML(code, ex){
-  let r; try{ r = JavaVM.exec(code, ex||{}); }catch(e){ console.error(e); return resultHTML({crash:true}); }
+  let r; try{ r = JavaVM.exec(JavaVM.half(code), ex||{}); }catch(e){ console.error(e); return resultHTML({crash:true}); }
   if(r.errors.length) return resultHTML({ errors:r.errors });
   if(r.noMain) return '<div class="tip">找不到 <code>public static void main(String[] args)</code>，沒有可以執行的起點。</div>';
   return `${warnHTML(r.warnings)}<div class="muted" style="font-size:13px;margin-top:10px">執行結果</div><pre class="code runout">${r.out?esc(r.out):'<span class="muted">（沒有印出任何東西）</span>'}${r.err?`\n<span class="rerr">💥 ${esc(r.err)}</span>`:''}</pre>`;
@@ -993,10 +1050,10 @@ function vLearn(){
       <div class="tabs">${cats.map(c=>`<button class="${refCat===c?'on':''}" onclick="refCat='${c}';vLearn()">${c}</button>`).join('')}</div></div><div id="refList"></div>`;
   }
   setView(header('📚 學習專區', '不用考試、不用解鎖：想讀哪一篇就讀哪一篇，忘記語法時來這裡查') + tabs + body);
-  if(learnTab==='ref'){ const i=$('refQ'); i.oninput=()=>{ refQuery=i.value; renderRef(); }; renderRef(); }
+  if(learnTab==='ref'){ const i=$('refQ'); const f=e=>{ if(e.isComposing) return; refQuery=i.value; renderRef(); }; i.addEventListener('input', f); i.addEventListener('compositionend', f); renderRef(); }
 }
 function renderRef(){
-  const q = refQuery.trim().toLowerCase();
+  const q = JavaVM.fold(refQuery).trim().toLowerCase();
   const list = REFERENCE.filter(r=>(refCat==='全部'||r.cat===refCat) && (!q || (r.term+r.desc+r.code+r.cat).toLowerCase().includes(q)));
   $('refList').innerHTML = list.length ? `<div class="grid g2">${list.map(r=>`<div class="card ref"><h4>${esc(r.term)} <span class="tag ${r.cat==='Commands v3'?'v3':r.cat==='Java 語法'?'java':''}">${r.cat}</span></h4><p>${esc(r.desc)}</p>${r.code?codeBlock(r.code):''}</div>`).join('')}</div>`
     : `<div class="card empty">找不到相關內容${q?`：「${esc(refQuery.trim())}」`:''}。換個關鍵字試試，例如 yield、lambda、PID。</div>`;
